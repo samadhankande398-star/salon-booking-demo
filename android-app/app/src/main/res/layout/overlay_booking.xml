@@ -2,7 +2,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:padding="12dp">
+    android:padding="10dp">
 
     <LinearLayout
         android:id="@+id/cardContainer"
@@ -20,11 +20,11 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="14dp"
-            android:paddingVertical="12dp">
+            android:paddingVertical="11dp">
 
             <ImageView
-                android:layout_width="46dp"
-                android:layout_height="28dp"
+                android:layout_width="44dp"
+                android:layout_height="26dp"
                 android:contentDescription="Infinity Logo"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_infinity_logo" />
@@ -49,7 +49,7 @@
                     android:id="@+id/tvCallerNumber"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Incoming: +91 9637317939"
+                    android:text="Incoming Call..."
                     android:textColor="#FFFFFF"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -130,39 +130,75 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- STEP 2: Live Booking Panel (Hidden until Customer is tapped) -->
+        <!-- STEP 2: Live Booking Panel -->
         <ScrollView
             android:id="@+id/layoutBookingPanel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:maxHeight="460dp"
+            android:maxHeight="510dp"
             android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="13dp">
 
-                <!-- Returning Customer / Recommendation Banner -->
+                <!-- Top Live Summary Row: Free vs Booked Counts -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvSummaryFree"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="5dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_stat_green"
+                        android:gravity="center"
+                        android:paddingVertical="7dp"
+                        android:text="● -- Free"
+                        android:textColor="@color/green_available"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvSummaryBooked"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="5dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_stat_red"
+                        android:gravity="center"
+                        android:paddingVertical="7dp"
+                        android:text="● -- Booked"
+                        android:textColor="@color/red_busy"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Status / Returning Customer Banner -->
                 <TextView
                     android:id="@+id/tvReturningInfo"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="7dp"
                     android:background="@drawable/bg_banner_green"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="9dp"
-                    android:text="Checking live stylists &amp; slots..."
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="7dp"
+                    android:text="Loading schedule..."
                     android:textColor="@color/green_available"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <!-- Scrollable Date Selection (7 Days) -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="Choose Date"
+                    android:layout_marginTop="9dp"
+                    android:text="1. Choose Date"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -170,7 +206,7 @@
                 <HorizontalScrollView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
+                    android:layout_marginTop="4dp"
                     android:scrollbars="none">
 
                     <LinearLayout
@@ -180,12 +216,12 @@
                         android:orientation="horizontal" />
                 </HorizontalScrollView>
 
-                <!-- 1. Service Selection -->
+                <!-- 2. Service Selection (Instant Local Recalc) -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="1. Choose Service"
+                    android:layout_marginTop="9dp"
+                    android:text="2. Choose Service (Slots adjust by duration)"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -193,7 +229,7 @@
                 <HorizontalScrollView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="4dp"
                     android:scrollbars="none">
 
                     <LinearLayout
@@ -203,13 +239,13 @@
                         android:orientation="horizontal" />
                 </HorizontalScrollView>
 
-                <!-- 2. Live Stylists -->
+                <!-- 3. Stylist Selection -->
                 <TextView
                     android:id="@+id/tvStylistsHeader"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="2. Choose Stylist (★ Recommended)"
+                    android:layout_marginTop="9dp"
+                    android:text="3. Choose Stylist"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -217,7 +253,7 @@
                 <HorizontalScrollView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="4dp"
                     android:scrollbars="none">
 
                     <LinearLayout
@@ -227,38 +263,56 @@
                         android:orientation="horizontal" />
                 </HorizontalScrollView>
 
-                <!-- 3. Free Time Slots -->
-                <TextView
-                    android:id="@+id/tvSlotsHeader"
-                    android:layout_width="wrap_content"
+                <!-- 4. Time Slot Grid (Green = Free, Red = Booked) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="3. Choose Time Slot"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <HorizontalScrollView
+                    <TextView
+                        android:id="@+id/tvSlotsHeader"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="4. Time Slots"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="● Free  "
+                        android:textColor="@color/green_available"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="● Booked"
+                        android:textColor="@color/red_busy"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/containerSlotsGrid"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:scrollbars="none">
+                    android:orientation="vertical" />
 
-                    <LinearLayout
-                        android:id="@+id/containerSlots"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal" />
-                </HorizontalScrollView>
-
-                <!-- 4. Customer Name -->
+                <!-- 5. Customer Name -->
                 <EditText
                     android:id="@+id/etCustomerName"
                     android:layout_width="match_parent"
-                    android:layout_height="44dp"
-                    android:layout_marginTop="12dp"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="10dp"
                     android:background="@drawable/bg_input"
-                    android:hint="Customer Name (e.g. Samadhan)"
+                    android:hint="Customer Name (e.g. Rahul)"
                     android:paddingHorizontal="12dp"
                     android:textColor="@color/text_primary"
                     android:textColorHint="@color/text_secondary"
@@ -268,8 +322,8 @@
                 <TextView
                     android:id="@+id/btnSaveBooking"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="12dp"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="10dp"
                     android:background="@drawable/bg_btn_green"
                     android:clickable="true"
                     android:focusable="true"

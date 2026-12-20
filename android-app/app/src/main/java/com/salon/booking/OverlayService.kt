@@ -11,11 +11,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.transition.TransitionManager
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
@@ -53,10 +51,9 @@ class OverlayService : Service() {
     private var selectedService: String = BrandConfig.DEFAULT_SERVICES.first()
     private var selectedStylist: String = ""
     private var selectedTime: String = ""
-    private var isClosedDay: Boolean = false
-    private var currentStylists: List<StylistInfo> = emptyList()
+    private var currentSchedule: DayScheduleResult? = null
     private var dateOptions: List<DateOption> = emptyList()
-    private val availabilityCache = HashMap<String, AvailabilityResult>()
+    private val scheduleCache = HashMap<String, DayScheduleResult>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -87,11 +84,10 @@ class OverlayService : Service() {
                     selectedService = BrandConfig.DEFAULT_SERVICES.first()
                     selectedStylist = ""
                     selectedTime = ""
-                    isClosedDay = false
-                    availabilityCache.clear()
+                    currentSchedule = null
+                    scheduleCache.clear()
                     showOverlay()
                 } else if (incoming.isNotBlank()) {
-                    // Android 9+ often sends real number on 2nd RINGING broadcast
                     callerPhone = incoming
                     overlayView?.findViewById<TextView>(R.id.tvCallerNumber)?.text = formatCallerHeader()
                 }
@@ -136,17 +132,17 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(24)
+            y = dp(20)
         }
 
         setupOverlayViews(view)
         view.alpha = 0f
-        view.translationY = -dp(24).toFloat()
+        view.translationY = -dp(20).toFloat()
         windowManager?.addView(view, params)
         view.animate()
             .alpha(1f)
             .translationY(0f)
-            .setDuration(200)
+            .setDuration(180)
             .setInterpolator(DecelerateInterpolator())
             .start()
     }
@@ -155,7 +151,6 @@ class OverlayService : Service() {
         view.findViewById<TextView>(R.id.tvOverlaySalon).text = BrandConfig.SALON_NAME
         view.findViewById<TextView>(R.id.tvCallerNumber).text = formatCallerHeader()
 
-        val cardContainer = view.findViewById<ViewGroup>(R.id.cardContainer)
         val stepChoice = view.findViewById<LinearLayout>(R.id.layoutStepChoice)
         val bookingPanel = view.findViewById<ScrollView>(R.id.layoutBookingPanel)
 
@@ -168,12 +163,10 @@ class OverlayService : Service() {
         }
 
         view.findViewById<TextView>(R.id.btnCustomerCall).setOnClickListener {
-            TransitionManager.beginDelayedTransition(cardContainer)
             stepChoice.visibility = View.GONE
             bookingPanel.visibility = View.VISIBLE
             renderDateChips(view)
-            renderServiceChips(view)
-            loadLiveAvailability(view)
+            loadDaySchedule(view)
         }
 
         view.findViewById<TextView>(R.id.btnSaveBooking).setOnClickListener {
@@ -181,159 +174,299 @@ class OverlayService : Service() {
         }
     }
 
-    private fun renderDateChips(view: View) {
-        val container = view.findViewById<LinearLayout>(R.id.containerDates)
-        container.removeAllViews()
-        dateOptions.forEach { opt ->
-            val chip = createChip(opt.label, opt.isoDate == selectedDate) {
-                selectedDate = opt.isoDate
-                renderDateChips(view)
-                loadLiveAvailability(view)
-            }
-            container.addView(chip)
-        }
-    }
-
-    private fun renderServiceChips(view: View) {
-        val container = view.findViewById<LinearLayout>(R.id.containerServices)
-        container.removeAllViews()
-        BrandConfig.DEFAULT_SERVICES.forEach { service ->
-            val chip = createChip(service, service == selectedService) {
-                selectedService = service
-                renderServiceChips(view)
-                loadLiveAvailability(view)
-            }
-            container.addView(chip)
-        }
-    }
-
-    private fun loadLiveAvailability(view: View) {
-        val cacheKey = "$selectedDate|$selectedService"
-        val cached = availabilityCache[cacheKey]
+    private fun loadDaySchedule(view: View) {
+        val cached = scheduleCache[selectedDate]
         if (cached != null) {
-            applyAvailabilityResult(view, cached)
+            currentSchedule = cached
+            applyScheduleLocally(view)
             return
         }
 
         val banner = view.findViewById<TextView>(R.id.tvReturningInfo)
         banner.setBackgroundResource(R.drawable.bg_banner_green)
         banner.setTextColor(ContextCompat.getColor(this, R.color.green_available))
-        banner.text = "Checking live stylists & slots..."
+        banner.text = "Syncing live schedule for $selectedDate..."
 
         val apiUrl = BrandConfig.getApiUrl(this)
         val phoneToSend = if (callerPhone.isNotBlank()) callerPhone else BrandConfig.DEMO_TEST_PHONE
-        val reqKey = cacheKey
+        val reqDate = selectedDate
 
         executor.execute {
-            val result = ApiClient.fetchAvailability(apiUrl, selectedDate, selectedService, phoneToSend)
+            val result = ApiClient.fetchDaySchedule(apiUrl, reqDate, phoneToSend)
             mainHandler.post {
                 if (overlayView == null) return@post
                 if (result.ok) {
-                    availabilityCache[reqKey] = result
+                    scheduleCache[reqDate] = result
                 }
-                if ("$selectedDate|$selectedService" == reqKey) {
-                    applyAvailabilityResult(view, result)
+                if (selectedDate == reqDate) {
+                    currentSchedule = result
+                    applyScheduleLocally(view)
                 }
             }
         }
     }
 
-    private fun applyAvailabilityResult(view: View, result: AvailabilityResult) {
+    /**
+     * Re-renders Services, Stylists, Summary counts, and Red/Green Slot Grid
+     * in <1ms locally with ZERO network calls!
+     */
+    private fun applyScheduleLocally(view: View) {
+        val sched = currentSchedule ?: return
         val banner = view.findViewById<TextView>(R.id.tvReturningInfo)
-        if (!result.ok) {
+        val tvFree = view.findViewById<TextView>(R.id.tvSummaryFree)
+        val tvBooked = view.findViewById<TextView>(R.id.tvSummaryBooked)
+
+        if (!sched.ok) {
             banner.setBackgroundResource(R.drawable.bg_banner_red)
             banner.setTextColor(ContextCompat.getColor(this, R.color.red_busy))
-            banner.text = "Error: ${result.error}"
+            banner.text = "Error: ${sched.error}"
             return
         }
 
-        isClosedDay = result.isClosedDay
-        currentStylists = result.stylists
+        // Ensure valid selected service from sheet
+        val services = sched.services
+        if (services.isNotEmpty() && services.none { it.name.equals(selectedService, ignoreCase = true) }) {
+            selectedService = services.first().name
+        }
+        val activeServiceDuration = services.firstOrNull {
+            it.name.equals(selectedService, ignoreCase = true)
+        }?.durationMinutes ?: 30
 
-        if (isClosedDay) {
-            selectedStylist = ""
+        // Ensure valid selected stylist
+        if (sched.stylists.isNotEmpty() && sched.stylists.none { it.name == selectedStylist }) {
+            selectedStylist = sched.stylists.first().name
+        }
+
+        // Compute total Free & Booked across all stylists for this date + service
+        var totalFreeAll = 0
+        var totalBookedAll = 0
+        val perStylistSlots = HashMap<String, List<TimeSlotItem>>()
+        sched.stylists.forEach { st ->
+            val list = ApiClient.computeSlotsForStylist(sched, st, activeServiceDuration)
+            perStylistSlots[st.name] = list
+            totalFreeAll += list.count { !it.isBooked }
+            totalBookedAll += list.count { it.isBooked }
+        }
+
+        tvFree.text = "● $totalFreeAll Free"
+        tvBooked.text = "● ${sched.bookings.size} Booked"
+
+        if (sched.isClosedDay) {
             selectedTime = ""
             banner.setBackgroundResource(R.drawable.bg_banner_red)
             banner.setTextColor(ContextCompat.getColor(this, R.color.red_busy))
             banner.text = "Closed on Monday — Please pick another date"
         } else {
-            val recStylist = currentStylists.firstOrNull { it.recommended && it.freeSlots.isNotEmpty() }
-                ?: currentStylists.firstOrNull { it.freeSlots.isNotEmpty() }
-                ?: currentStylists.firstOrNull()
-
-            if (recStylist != null) {
-                selectedStylist = recStylist.name
-                selectedTime = recStylist.freeSlots.firstOrNull() ?: ""
-            } else {
-                selectedStylist = ""
-                selectedTime = ""
-            }
-
             banner.setBackgroundResource(R.drawable.bg_banner_green)
             banner.setTextColor(ContextCompat.getColor(this, R.color.green_available))
             val etName = view.findViewById<EditText>(R.id.etCustomerName)
-            if (!result.returningName.isNullOrBlank()) {
-                banner.text = "Returning: ${result.returningName} (Last: ${result.returningLastService} w/ ${result.returningLastStylist}) • ${result.totalEmptySlots} slots"
-                if (etName.text.isNullOrBlank()) etName.setText(result.returningName)
+            if (!sched.returningName.isNullOrBlank()) {
+                banner.text = "Returning: ${sched.returningName} • Last: ${sched.returningLastService} w/ ${sched.returningLastStylist}"
+                if (etName.text.isNullOrBlank()) etName.setText(sched.returningName)
             } else {
-                val recText = recStylist?.let { "★ ${it.name} (${it.status})" } ?: ""
-                banner.text = "${result.totalEmptySlots} slots open • $recText"
+                banner.text = "Service: $selectedService (${activeServiceDuration}m) • Tap Red slot for info"
+            }
+
+            // Auto-pick first free (green) slot if current selection is blank or now booked
+            val activeSlots = perStylistSlots[selectedStylist] ?: emptyList()
+            val validSelected = activeSlots.firstOrNull { it.label12 == selectedTime && !it.isBooked }
+            if (validSelected == null) {
+                selectedTime = activeSlots.firstOrNull { !it.isBooked }?.label12 ?: ""
             }
         }
 
-        renderStylistChips(view)
-        renderSlotChips(view)
+        renderServiceChips(view, services)
+        renderStylistChips(view, sched, perStylistSlots, activeServiceDuration)
+        renderSlotsGrid(view, sched, perStylistSlots[selectedStylist] ?: emptyList())
     }
 
-    private fun renderStylistChips(view: View) {
-        val container = view.findViewById<LinearLayout>(R.id.containerStylists)
+    private fun renderDateChips(view: View) {
+        val container = view.findViewById<LinearLayout>(R.id.containerDates)
         container.removeAllViews()
-        currentStylists.forEach { st ->
-            val star = if (st.recommended) "★ " else ""
-            val label = "$star${st.name} (${st.status})"
-            val chip = createChip(label, st.name == selectedStylist) {
-                selectedStylist = st.name
-                selectedTime = st.freeSlots.firstOrNull() ?: ""
-                renderStylistChips(view)
-                renderSlotChips(view)
+        dateOptions.forEach { opt ->
+            val chip = createChip(opt.label, opt.isoDate == selectedDate) {
+                if (selectedDate != opt.isoDate) {
+                    selectedDate = opt.isoDate
+                    renderDateChips(view)
+                    loadDaySchedule(view)
+                }
             }
             container.addView(chip)
         }
     }
 
-    private fun renderSlotChips(view: View) {
-        val container = view.findViewById<LinearLayout>(R.id.containerSlots)
+    private fun renderServiceChips(view: View, services: List<ServiceInfo>) {
+        val container = view.findViewById<LinearLayout>(R.id.containerServices)
         container.removeAllViews()
-        val st = currentStylists.firstOrNull { it.name == selectedStylist }
-        val slots = st?.freeSlots ?: emptyList()
+        val list = if (services.isNotEmpty()) services else BrandConfig.DEFAULT_SERVICES.map {
+            ServiceInfo(it, 30, "Enquire")
+        }
+        list.forEach { svc ->
+            val label = "${svc.name} • ${svc.durationMinutes}m"
+            val chip = createChip(label, svc.name.equals(selectedService, ignoreCase = true)) {
+                if (!svc.name.equals(selectedService, ignoreCase = true)) {
+                    selectedService = svc.name
+                    applyScheduleLocally(view) // INSTANT <1ms recalculation!
+                }
+            }
+            container.addView(chip)
+        }
+    }
 
-        if (slots.isEmpty()) {
+    private fun renderStylistChips(
+        view: View,
+        sched: DayScheduleResult,
+        perStylistSlots: Map<String, List<TimeSlotItem>>,
+        durationMin: Int
+    ) {
+        val container = view.findViewById<LinearLayout>(R.id.containerStylists)
+        container.removeAllViews()
+
+        val sorted = sched.stylists.sortedByDescending { st ->
+            val isExpert = st.specialty.contains(selectedService, ignoreCase = true)
+            val freeCnt = perStylistSlots[st.name]?.count { !it.isBooked } ?: 0
+            (if (isExpert && freeCnt > 0) 1000 else 0) + freeCnt
+        }
+
+        sorted.forEach { st ->
+            val slots = perStylistSlots[st.name] ?: emptyList()
+            val freeCnt = slots.count { !it.isBooked }
+            val bookedCnt = slots.count { it.isBooked }
+            val isExpert = st.specialty.contains(selectedService, ignoreCase = true)
+            val star = if (isExpert && !sched.isClosedDay) "★ " else ""
+            val busyTag = if (ApiClient.isStylistBusyNow(sched, st.name)) "Busy" else "$freeCnt Free"
+            val label = if (sched.isClosedDay) {
+                "${st.name} (Off)"
+            } else if (bookedCnt > 0) {
+                "$star${st.name} ($busyTag • $bookedCnt Red)"
+            } else {
+                "$star${st.name} ($busyTag)"
+            }
+
+            val chip = createChip(label, st.name == selectedStylist) {
+                if (selectedStylist != st.name) {
+                    selectedStylist = st.name
+                    val stSlots = perStylistSlots[st.name] ?: emptyList()
+                    selectedTime = stSlots.firstOrNull { !it.isBooked }?.label12 ?: ""
+                    applyScheduleLocally(view) // INSTANT <1ms switch!
+                }
+            }
+            container.addView(chip)
+        }
+    }
+
+    private fun renderSlotsGrid(
+        view: View,
+        sched: DayScheduleResult,
+        slots: List<TimeSlotItem>
+    ) {
+        val grid = view.findViewById<LinearLayout>(R.id.containerSlotsGrid)
+        val header = view.findViewById<TextView>(R.id.tvSlotsHeader)
+        grid.removeAllViews()
+
+        val freeCnt = slots.count { !it.isBooked }
+        val bookedCnt = slots.count { it.isBooked }
+        header.text = if (selectedStylist.isNotBlank()) {
+            "4. $selectedStylist's Slots ($freeCnt Free, $bookedCnt Booked)"
+        } else {
+            "4. Time Slots"
+        }
+
+        if (sched.isClosedDay) {
             val tv = TextView(this).apply {
-                text = if (isClosedDay) "Salon closed on Monday" else "No free slots left — pick another date"
+                text = "Salon is closed on Monday. Please pick another date above."
                 setTextColor(ContextCompat.getColor(context, R.color.red_busy))
                 textSize = 12f
                 setPadding(dp(4), dp(8), dp(4), dp(8))
             }
-            container.addView(tv)
+            grid.addView(tv)
             return
         }
 
-        slots.forEach { slot ->
-            val chip = createChip(slot, slot == selectedTime) {
-                selectedTime = slot
-                renderSlotChips(view)
+        if (slots.isEmpty()) {
+            val tv = TextView(this).apply {
+                text = "No slots left today — pick another date above."
+                setTextColor(ContextCompat.getColor(context, R.color.red_busy))
+                textSize = 12f
+                setPadding(dp(4), dp(8), dp(4), dp(8))
             }
-            container.addView(chip)
+            grid.addView(tv)
+            return
+        }
+
+        val cols = 3
+        val rows = (slots.size + cols - 1) / cols
+        for (r in 0 until rows) {
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+            }
+
+            for (c in 0 until cols) {
+                val idx = r * cols + c
+                if (idx < slots.size) {
+                    val slot = slots[idx]
+                    val isSelected = !slot.isBooked && slot.label12 == selectedTime
+                    val cell = TextView(this).apply {
+                        text = slot.label12
+                        textSize = 11.5f
+                        gravity = Gravity.CENTER
+                        typeface = if (isSelected || slot.isBooked) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                        setBackgroundResource(
+                            when {
+                                slot.isBooked -> R.drawable.bg_slot_booked
+                                isSelected -> R.drawable.bg_slot_selected
+                                else -> R.drawable.bg_slot_free
+                            }
+                        )
+                        setTextColor(
+                            when {
+                                slot.isBooked -> ContextCompat.getColor(context, R.color.red_busy)
+                                isSelected -> ContextCompat.getColor(context, R.color.brand_surface)
+                                else -> ContextCompat.getColor(context, R.color.green_available)
+                            }
+                        )
+                        layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                            if (c < cols - 1) marginEnd = dp(6)
+                        }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            if (slot.isBooked) {
+                                Toast.makeText(
+                                    context,
+                                    "Booked: ${slot.bookedBy} (${slot.bookedService}) ${slot.bookedRange}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                selectedTime = slot.label12
+                                renderSlotsGrid(view, sched, slots)
+                            }
+                        }
+                    }
+                    rowLayout.addView(cell)
+                } else {
+                    val spacer = View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
+                    }
+                    rowLayout.addView(spacer)
+                }
+            }
+            grid.addView(rowLayout)
         }
     }
 
     private fun submitBooking(view: View) {
-        if (isClosedDay) {
+        val sched = currentSchedule
+        if (sched == null || sched.isClosedDay) {
             Toast.makeText(this, "Salon is closed on Monday! Please choose another date.", Toast.LENGTH_LONG).show()
             return
         }
         if (selectedStylist.isBlank() || selectedTime.isBlank()) {
-            Toast.makeText(this, "Please select a stylist and an available time slot", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Please select an available (Green) time slot", Toast.LENGTH_SHORT).show()
             return
         }
         val nameInput = view.findViewById<EditText>(R.id.etCustomerName).text.toString().trim()
@@ -352,11 +485,14 @@ class OverlayService : Service() {
             mainHandler.post {
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 if (ok) {
-                    availabilityCache.clear()
+                    scheduleCache.remove(selectedDate)
                     removeOverlayAndStop()
                 } else {
                     saveBtn.isEnabled = true
                     saveBtn.text = "Confirm & Save Booking"
+                    // Refresh day schedule in case someone else booked that slot
+                    scheduleCache.remove(selectedDate)
+                    loadDaySchedule(view)
                 }
             }
         }
@@ -365,17 +501,17 @@ class OverlayService : Service() {
     private fun createChip(label: String, isSelected: Boolean, onClick: () -> Unit): TextView {
         return TextView(this).apply {
             text = label
-            textSize = 12f
+            textSize = 11.5f
             gravity = Gravity.CENTER
             typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            setPadding(dp(14), 0, dp(14), 0)
+            setPadding(dp(12), 0, dp(12), 0)
             setBackgroundResource(if (isSelected) R.drawable.bg_chip_selected else R.drawable.bg_chip_default)
             val txtColor = if (isSelected) R.color.brand_surface else R.color.text_primary
             setTextColor(ContextCompat.getColor(context, txtColor))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(36)
-            ).apply { marginEnd = dp(8) }
+                dp(34)
+            ).apply { marginEnd = dp(7) }
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }

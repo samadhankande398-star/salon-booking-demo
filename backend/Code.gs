@@ -122,6 +122,13 @@ function doGet(e) {
     const params = (e && e.parameter) ? e.parameter : {};
     const action = params.action || 'availability';
 
+    if (action === 'day_schedule') {
+      const tz = Session.getScriptTimeZone();
+      const dateStr = params.date || Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+      const phone = normalizePhone(params.phone || '');
+      return jsonResponse(getDaySchedule(dateStr, phone));
+    }
+
     if (action === 'availability') {
       const tz = Session.getScriptTimeZone();
       const dateStr = params.date || Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
@@ -474,6 +481,69 @@ function getActiveStylists(ss) {
   return list;
 }
 
+function getDaySchedule(dateStr, phone) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const config = getConfigMap(ss);
+  const buffer = parseInt(config.BUFFER_MINUTES || '10', 10);
+  const services = getServicesList(ss);
+  const stylistsRaw = getActiveStylists(ss);
+  const bookings = getBookingsForDate(ss, dateStr);
+  const returningCustomer = phone ? findReturningCustomer(ss, phone) : null;
+
+  const dateParts = dateStr.split('-');
+  const targetDate = new Date(parseInt(dateParts[0], 10), parseInt(dateParts[1], 10) - 1, parseInt(dateParts[2], 10));
+  const dayOfWeek = targetDate.getDay();
+  const isClosedDay = (dayOfWeek === 1 && String(config.CLOSED_DAY || 'Monday').toLowerCase() === 'monday');
+
+  const stylists = stylistsRaw.map(function (st) {
+    let shiftStartMin = timeToMinutes(st.shiftStart || config.OPEN_TIME || '08:30');
+    if (dayOfWeek === 0 && config.OPEN_TIME_SUN) {
+      shiftStartMin = Math.min(shiftStartMin, timeToMinutes(config.OPEN_TIME_SUN));
+    }
+    const shiftEndMin = timeToMinutes(st.shiftEnd || config.CLOSE_TIME || '20:00');
+    return {
+      name: st.name,
+      specialty: st.specialty,
+      shiftStartMin: shiftStartMin,
+      shiftEndMin: shiftEndMin
+    };
+  });
+
+  const tz = Session.getScriptTimeZone();
+  const now = new Date();
+  const todayStr = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+  const currentMinutes = (dateStr === todayStr) ? (now.getHours() * 60 + now.getMinutes()) : -1;
+
+  return {
+    ok: true,
+    salonName: config.SALON_NAME || 'Infinity Salon, Nashik',
+    date: dateStr,
+    isClosedDay: isClosedDay,
+    bufferMinutes: buffer,
+    currentMinutes: currentMinutes,
+    services: services,
+    stylists: stylists,
+    bookings: bookings,
+    returningCustomer: returningCustomer
+  };
+}
+
+function getServicesList(ss) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.SERVICES);
+  const rows = sheet.getDataRange().getValues();
+  const list = [];
+  for (let i = 1; i < rows.length; i++) {
+    if (rows[i][0]) {
+      list.push({
+        name: String(rows[i][0]).trim(),
+        durationMinutes: parseInt(rows[i][1], 10) || 30,
+        price: String(rows[i][2] || 'Enquire').trim()
+      });
+    }
+  }
+  return list;
+}
+
 function getBookingsForDate(ss, dateStr) {
   const sheet = ss.getSheetByName(SHEET_NAMES.BOOKINGS);
   const rows = sheet.getDataRange().getValues();
@@ -488,7 +558,9 @@ function getBookingsForDate(ss, dateStr) {
       list.push({
         stylist: String(rows[i][7]).trim(),
         startMin: timeToMinutes(rows[i][2]),
-        endMin: timeToMinutes(rows[i][3])
+        endMin: timeToMinutes(rows[i][3]),
+        customerName: String(rows[i][4] || 'Booked').trim(),
+        service: String(rows[i][6] || '').trim()
       });
     }
   }

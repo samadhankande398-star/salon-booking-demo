@@ -8,58 +8,87 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-data class StylistInfo(
+data class ServiceInfo(
     val name: String,
-    val status: String,
-    val recommended: Boolean,
-    val freeSlotsCount: Int,
-    val freeSlots: List<String>
+    val durationMinutes: Int,
+    val price: String
 )
 
-data class AvailabilityResult(
+data class StylistScheduleInfo(
+    val name: String,
+    val specialty: String,
+    val shiftStartMin: Int,
+    val shiftEndMin: Int
+)
+
+data class BookingBlock(
+    val stylist: String,
+    val startMin: Int,
+    val endMin: Int,
+    val customerName: String,
+    val service: String
+)
+
+data class DayScheduleResult(
     val ok: Boolean,
     val salonName: String,
-    val totalEmptySlots: Int,
-    val stylists: List<StylistInfo>,
+    val date: String,
+    val isClosedDay: Boolean,
+    val bufferMinutes: Int,
+    val currentMinutes: Int,
+    val services: List<ServiceInfo>,
+    val stylists: List<StylistScheduleInfo>,
+    val bookings: List<BookingBlock>,
     val returningName: String?,
     val returningLastService: String?,
     val returningLastStylist: String?,
-    val isClosedDay: Boolean = false,
     val error: String? = null
+)
+
+data class TimeSlotItem(
+    val label12: String,
+    val startMin: Int,
+    val isBooked: Boolean,
+    val bookedBy: String? = null,
+    val bookedService: String? = null,
+    val bookedRange: String? = null
 )
 
 object ApiClient {
 
-    fun fetchAvailability(
+    fun fetchDaySchedule(
         baseUrl: String,
         date: String,
-        service: String,
         phone: String
-    ): AvailabilityResult {
+    ): DayScheduleResult {
         if (baseUrl.isBlank()) {
-            return demoFallbackAvailability(service)
+            return demoFallbackSchedule(date)
         }
         return try {
-            val query = "?action=availability" +
+            val query = "?action=day_schedule" +
                 "&date=" + URLEncoder.encode(date, "UTF-8") +
-                "&service=" + URLEncoder.encode(service, "UTF-8") +
                 "&phone=" + URLEncoder.encode(phone, "UTF-8")
 
             val conn = (URL(baseUrl + query).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 5000
-                readTimeout = 7000
+                readTimeout = 8000
                 instanceFollowRedirects = true
             }
 
             val responseText = readStream(conn)
             val json = JSONObject(responseText)
             if (!json.optBoolean("ok", false)) {
-                return AvailabilityResult(
+                return DayScheduleResult(
                     ok = false,
                     salonName = BrandConfig.SALON_NAME,
-                    totalEmptySlots = 0,
+                    date = date,
+                    isClosedDay = false,
+                    bufferMinutes = 10,
+                    currentMinutes = -1,
+                    services = emptyList(),
                     stylists = emptyList(),
+                    bookings = emptyList(),
                     returningName = null,
                     returningLastService = null,
                     returningLastStylist = null,
@@ -67,53 +96,160 @@ object ApiClient {
                 )
             }
 
+            val services = mutableListOf<ServiceInfo>()
+            val servicesArr = json.optJSONArray("services")
+            if (servicesArr != null) {
+                for (i in 0 until servicesArr.length()) {
+                    val obj = servicesArr.getJSONObject(i)
+                    services.add(
+                        ServiceInfo(
+                            name = obj.optString("name"),
+                            durationMinutes = obj.optInt("durationMinutes", 30),
+                            price = obj.optString("price", "Enquire")
+                        )
+                    )
+                }
+            }
+
+            val stylists = mutableListOf<StylistScheduleInfo>()
             val stylistsArr = json.optJSONArray("stylists")
-            val stylists = mutableListOf<StylistInfo>()
             if (stylistsArr != null) {
                 for (i in 0 until stylistsArr.length()) {
                     val obj = stylistsArr.getJSONObject(i)
-                    val slotsArr = obj.optJSONArray("freeSlots")
-                    val slots = mutableListOf<String>()
-                    if (slotsArr != null) {
-                        for (j in 0 until slotsArr.length()) {
-                            slots.add(slotsArr.getString(j))
-                        }
-                    }
                     stylists.add(
-                        StylistInfo(
+                        StylistScheduleInfo(
                             name = obj.optString("name"),
-                            status = obj.optString("status", "Free Now"),
-                            recommended = obj.optBoolean("recommended", false),
-                            freeSlotsCount = obj.optInt("freeSlotsCount", slots.size),
-                            freeSlots = slots
+                            specialty = obj.optString("specialty", ""),
+                            shiftStartMin = obj.optInt("shiftStartMin", 510),
+                            shiftEndMin = obj.optInt("shiftEndMin", 1200)
+                        )
+                    )
+                }
+            }
+
+            val bookings = mutableListOf<BookingBlock>()
+            val bookingsArr = json.optJSONArray("bookings")
+            if (bookingsArr != null) {
+                for (i in 0 until bookingsArr.length()) {
+                    val obj = bookingsArr.getJSONObject(i)
+                    bookings.add(
+                        BookingBlock(
+                            stylist = obj.optString("stylist"),
+                            startMin = obj.optInt("startMin", 0),
+                            endMin = obj.optInt("endMin", 0),
+                            customerName = obj.optString("customerName", "Booked"),
+                            service = obj.optString("service", "")
                         )
                     )
                 }
             }
 
             val retObj = json.optJSONObject("returningCustomer")
-            AvailabilityResult(
+            DayScheduleResult(
                 ok = true,
                 salonName = json.optString("salonName", BrandConfig.SALON_NAME),
-                totalEmptySlots = json.optInt("totalEmptySlots", 0),
+                date = json.optString("date", date),
+                isClosedDay = json.optBoolean("isClosedDay", false),
+                bufferMinutes = json.optInt("bufferMinutes", 10),
+                currentMinutes = json.optInt("currentMinutes", -1),
+                services = services,
                 stylists = stylists,
+                bookings = bookings,
                 returningName = retObj?.optString("name"),
                 returningLastService = retObj?.optString("lastService"),
-                returningLastStylist = retObj?.optString("lastStylist"),
-                isClosedDay = json.optBoolean("isClosedDay", false)
+                returningLastStylist = retObj?.optString("lastStylist")
             )
         } catch (e: Exception) {
-            AvailabilityResult(
+            DayScheduleResult(
                 ok = false,
                 salonName = BrandConfig.SALON_NAME,
-                totalEmptySlots = 0,
+                date = date,
+                isClosedDay = false,
+                bufferMinutes = 10,
+                currentMinutes = -1,
+                services = emptyList(),
                 stylists = emptyList(),
+                bookings = emptyList(),
                 returningName = null,
                 returningLastService = null,
                 returningLastStylist = null,
                 error = e.message ?: "Network error"
             )
         }
+    }
+
+    /**
+     * Local <1ms slot calculator: returns BOTH Green (Free) and Red (Booked) slots
+     * tailored to the selected stylist's shift & selected service duration!
+     */
+    fun computeSlotsForStylist(
+        schedule: DayScheduleResult,
+        stylist: StylistScheduleInfo,
+        serviceDurationMin: Int
+    ): List<TimeSlotItem> {
+        if (schedule.isClosedDay) return emptyList()
+
+        val buffer = schedule.bufferMinutes
+        val totalBlock = serviceDurationMin + buffer
+        val step = if (serviceDurationMin <= 20) 20 else 30
+        val stBookings = schedule.bookings.filter {
+            it.stylist.equals(stylist.name, ignoreCase = true)
+        }
+
+        val items = mutableListOf<TimeSlotItem>()
+        var m = stylist.shiftStartMin
+        while (m + serviceDurationMin <= stylist.shiftEndMin) {
+            val isPastToday = schedule.currentMinutes >= 0 && m <= schedule.currentMinutes + 5
+            if (!isPastToday) {
+                val candidateEnd = m + totalBlock
+                val conflict = stBookings.firstOrNull { b ->
+                    !(candidateEnd <= b.startMin || m >= b.endMin)
+                }
+                if (conflict != null) {
+                    val range = "${minutesToTime12(conflict.startMin)} - ${minutesToTime12(conflict.endMin)}"
+                    items.add(
+                        TimeSlotItem(
+                            label12 = minutesToTime12(m),
+                            startMin = m,
+                            isBooked = true,
+                            bookedBy = conflict.customerName,
+                            bookedService = conflict.service,
+                            bookedRange = range
+                        )
+                    )
+                } else {
+                    items.add(
+                        TimeSlotItem(
+                            label12 = minutesToTime12(m),
+                            startMin = m,
+                            isBooked = false
+                        )
+                    )
+                }
+            }
+            m += step
+        }
+        return items
+    }
+
+    fun isStylistBusyNow(schedule: DayScheduleResult, stylistName: String): Boolean {
+        if (schedule.currentMinutes < 0) return false
+        return schedule.bookings.any {
+            it.stylist.equals(stylistName, ignoreCase = true) &&
+                schedule.currentMinutes >= it.startMin &&
+                schedule.currentMinutes < it.endMin
+        }
+    }
+
+    fun minutesToTime12(m: Int): String {
+        var hh = m / 60
+        val mm = m % 60
+        val ampm = if (hh >= 12) "PM" else "AM"
+        hh %= 12
+        if (hh == 0) hh = 12
+        val hhStr = if (hh < 10) "0$hh" else "$hh"
+        val mmStr = if (mm < 10) "0$mm" else "$mm"
+        return "$hhStr:$mmStr $ampm"
     }
 
     fun createBooking(
@@ -126,7 +262,7 @@ object ApiClient {
         phone: String
     ): Pair<Boolean, String> {
         if (baseUrl.isBlank()) {
-            return Pair(true, "Demo Mode: Saved $name with $stylist at $time (Add API URL for live Google Sheet)")
+            return Pair(true, "Demo Mode: Saved $name with $stylist at $time")
         }
         return try {
             val payload = JSONObject().apply {
@@ -164,21 +300,29 @@ object ApiClient {
         return BufferedReader(InputStreamReader(stream)).use { it.readText() }
     }
 
-    /**
-     * Offline/Demo fallback when API URL is not set yet.
-     */
-    private fun demoFallbackAvailability(service: String): AvailabilityResult {
-        val sampleSlots = listOf("03:30 PM", "04:00 PM", "04:30 PM", "05:30 PM", "06:00 PM")
-        val stylists = listOf(
-            StylistInfo("Ganesh", "Free Now", recommended = true, freeSlotsCount = 5, freeSlots = sampleSlots),
-            StylistInfo("Rohit", "Free Now", recommended = true, freeSlotsCount = 4, freeSlots = listOf("04:00 PM", "04:30 PM", "05:30 PM", "06:30 PM")),
-            StylistInfo("Nisha", "Free Now", recommended = service.contains("Facial") || service.contains("Makeup"), freeSlotsCount = 4, freeSlots = sampleSlots)
+    private fun demoFallbackSchedule(date: String): DayScheduleResult {
+        val services = listOf(
+            ServiceInfo("Advance & Creative Haircut", 45, "Enquire"),
+            ServiceInfo("Head Massage", 30, "290"),
+            ServiceInfo("Beard Clean Shave", 20, "220"),
+            ServiceInfo("Nose Blackhead Removal", 30, "400"),
+            ServiceInfo("Facial & Skin Care", 60, "Enquire")
         )
-        return AvailabilityResult(
+        val stylists = listOf(
+            StylistScheduleInfo("Ganesh", "Haircut, Styling, Head Massage, Beard", 510, 1200),
+            StylistScheduleInfo("Rohit", "Haircut, Colour, Smoothening, Beard", 510, 1200),
+            StylistScheduleInfo("Nisha", "Facial, Skin Care, Makeup, Nails", 540, 1200)
+        )
+        return DayScheduleResult(
             ok = true,
             salonName = BrandConfig.SALON_NAME,
-            totalEmptySlots = 5,
+            date = date,
+            isClosedDay = false,
+            bufferMinutes = 10,
+            currentMinutes = -1,
+            services = services,
             stylists = stylists,
+            bookings = emptyList(),
             returningName = null,
             returningLastService = null,
             returningLastStylist = null
