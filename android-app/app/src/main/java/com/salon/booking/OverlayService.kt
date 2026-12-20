@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
@@ -31,9 +32,15 @@ class OverlayService : Service() {
 
     companion object {
         const val ACTION_SHOW = "com.salon.booking.SHOW"
+        const val ACTION_RESCHEDULE = "com.salon.booking.RESCHEDULE"
         const val ACTION_CALL_ENDED = "com.salon.booking.CALL_ENDED"
         const val EXTRA_PHONE = "extra_phone"
         const val EXTRA_IS_DEMO = "extra_is_demo"
+        const val EXTRA_BOOKING_ID = "extra_booking_id"
+        const val EXTRA_BOOKING_DATE = "extra_booking_date"
+        const val EXTRA_BOOKING_SERVICE = "extra_booking_service"
+        const val EXTRA_BOOKING_STYLIST = "extra_booking_stylist"
+        const val EXTRA_BOOKING_NAME = "extra_booking_name"
         private const val CHANNEL_ID = "salon_overlay_channel"
         private const val NOTIF_ID = 101
     }
@@ -42,6 +49,7 @@ class OverlayService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
     private val executor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -54,6 +62,14 @@ class OverlayService : Service() {
     private var currentSchedule: DayScheduleResult? = null
     private var dateOptions: List<DateOption> = emptyList()
     private val scheduleCache = HashMap<String, DayScheduleResult>()
+
+    // Popup height mode: 0 = S (38%), 1 = M (52%), 2 = L (72%)
+    private var sizeMode: Int = 1
+
+    // Optional Reschedule Mode state
+    private var reschedulingBookingId: String? = null
+    private var reschedulingCustomerName: String? = null
+    private var activeBookedSlot: TimeSlotItem? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -74,6 +90,9 @@ class OverlayService : Service() {
 
                 if (overlayView == null) {
                     isDemoCall = demoFlag
+                    reschedulingBookingId = null
+                    reschedulingCustomerName = null
+                    activeBookedSlot = null
                     callerPhone = when {
                         incoming.isNotBlank() -> incoming
                         demoFlag -> BrandConfig.DEMO_TEST_PHONE
@@ -86,11 +105,32 @@ class OverlayService : Service() {
                     selectedTime = ""
                     currentSchedule = null
                     scheduleCache.clear()
-                    showOverlay()
+                    showOverlay(startExpanded = false)
                 } else if (incoming.isNotBlank()) {
                     callerPhone = incoming
                     overlayView?.findViewById<TextView>(R.id.tvCallerNumber)?.text = formatCallerHeader()
                 }
+            }
+            ACTION_RESCHEDULE -> {
+                reschedulingBookingId = intent.getStringExtra(EXTRA_BOOKING_ID)
+                reschedulingCustomerName = intent.getStringExtra(EXTRA_BOOKING_NAME)
+                val bDate = intent.getStringExtra(EXTRA_BOOKING_DATE)
+                val bService = intent.getStringExtra(EXTRA_BOOKING_SERVICE)
+                val bStylist = intent.getStringExtra(EXTRA_BOOKING_STYLIST)
+                callerPhone = intent.getStringExtra(EXTRA_PHONE) ?: ""
+                isDemoCall = false
+                activeBookedSlot = null
+                dateOptions = buildDateOptions(7)
+                selectedDate = if (!bDate.isNullOrBlank()) bDate else dateOptions.first().isoDate
+                selectedService = if (!bService.isNullOrBlank()) bService else BrandConfig.DEFAULT_SERVICES.first()
+                selectedStylist = bStylist ?: ""
+                selectedTime = ""
+                currentSchedule = null
+                scheduleCache.clear()
+                if (overlayView != null) {
+                    removeOverlayOnly()
+                }
+                showOverlay(startExpanded = true)
             }
             ACTION_CALL_ENDED -> {
                 val bookingPanel = overlayView?.findViewById<ScrollView>(R.id.layoutBookingPanel)
@@ -104,7 +144,29 @@ class OverlayService : Service() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    private fun applyPanelHeight(view: View) {
+        val screenH = resources.displayMetrics.heightPixels
+        val ratio = when (sizeMode) {
+            0 -> 0.36f
+            1 -> 0.50f
+            else -> 0.70f
+        }
+        val label = when (sizeMode) {
+            0 -> "Size: S"
+            1 -> "Size: M"
+            else -> "Size: L"
+        }
+        val panel = view.findViewById<ScrollView>(R.id.layoutBookingPanel)
+        val lp = panel.layoutParams
+        lp.height = (screenH * ratio).toInt()
+        panel.layoutParams = lp
+        view.findViewById<TextView>(R.id.btnResizeOverlay).text = label
+    }
+
     private fun formatCallerHeader(): String {
+        if (!reschedulingBookingId.isNullOrBlank()) {
+            return "Rescheduling #$reschedulingBookingId • ${reschedulingCustomerName ?: "Guest"}"
+        }
         return when {
             callerPhone.isNotBlank() && isDemoCall -> "Demo Call: $callerPhone"
             callerPhone.isNotBlank() -> "Incoming: $callerPhone"
@@ -112,7 +174,7 @@ class OverlayService : Service() {
         }
     }
 
-    private fun showOverlay() {
+    private fun showOverlay(startExpanded: Boolean) {
         val inflater = LayoutInflater.from(this)
         val view = inflater.inflate(R.layout.overlay_booking, null)
         overlayView = view
@@ -134,8 +196,9 @@ class OverlayService : Service() {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = dp(20)
         }
+        overlayParams = params
 
-        setupOverlayViews(view)
+        setupOverlayViews(view, startExpanded)
         view.alpha = 0f
         view.translationY = -dp(20).toFloat()
         windowManager?.addView(view, params)
@@ -147,12 +210,43 @@ class OverlayService : Service() {
             .start()
     }
 
-    private fun setupOverlayViews(view: View) {
+    private fun setupOverlayViews(view: View, startExpanded: Boolean) {
         view.findViewById<TextView>(R.id.tvOverlaySalon).text = BrandConfig.SALON_NAME
         view.findViewById<TextView>(R.id.tvCallerNumber).text = formatCallerHeader()
+        applyPanelHeight(view)
+
+        // Draggable header bar to move popup up/down during live calls
+        var initialY = 0
+        var initialTouchY = 0f
+        view.findViewById<LinearLayout>(R.id.overlayHeaderBar).setOnTouchListener { _, event ->
+            val p = overlayParams ?: return@setOnTouchListener false
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialY = p.y
+                    initialTouchY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    p.y = (initialY + (event.rawY - initialTouchY)).toInt().coerceAtLeast(0)
+                    try {
+                        windowManager?.updateViewLayout(view, p)
+                    } catch (_: Exception) {
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        view.findViewById<TextView>(R.id.btnResizeOverlay).setOnClickListener {
+            sizeMode = (sizeMode + 1) % 3
+            applyPanelHeight(view)
+        }
 
         val stepChoice = view.findViewById<LinearLayout>(R.id.layoutStepChoice)
         val bookingPanel = view.findViewById<ScrollView>(R.id.layoutBookingPanel)
+        val saveBtn = view.findViewById<TextView>(R.id.btnSaveBooking)
+        val etName = view.findViewById<EditText>(R.id.etCustomerName)
 
         view.findViewById<TextView>(R.id.btnCloseOverlay).setOnClickListener {
             removeOverlayAndStop()
@@ -169,8 +263,74 @@ class OverlayService : Service() {
             loadDaySchedule(view)
         }
 
-        view.findViewById<TextView>(R.id.btnSaveBooking).setOnClickListener {
+        // Inline Booked Action Bar buttons
+        view.findViewById<TextView>(R.id.btnActionDismiss).setOnClickListener {
+            activeBookedSlot = null
+            view.findViewById<LinearLayout>(R.id.layoutBookedAction).visibility = View.GONE
+        }
+
+        view.findViewById<TextView>(R.id.btnActionCancelBooking).setOnClickListener {
+            val slot = activeBookedSlot ?: return@setOnClickListener
+            val bId = slot.bookingId
+            if (bId.isNullOrBlank()) {
+                Toast.makeText(this, "Booking ID not found", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            cancelBookingInline(view, bId)
+        }
+
+        view.findViewById<TextView>(R.id.btnActionRescheduleBooking).setOnClickListener {
+            val slot = activeBookedSlot ?: return@setOnClickListener
+            val bId = slot.bookingId ?: return@setOnClickListener
+            reschedulingBookingId = bId
+            reschedulingCustomerName = slot.bookedBy
+            if (!slot.bookedService.isNullOrBlank()) selectedService = slot.bookedService
+            if (!slot.bookedBy.isNullOrBlank()) etName.setText(slot.bookedBy)
+            activeBookedSlot = null
+            view.findViewById<LinearLayout>(R.id.layoutBookedAction).visibility = View.GONE
+            view.findViewById<TextView>(R.id.tvCallerNumber).text = formatCallerHeader()
+            saveBtn.text = "Move Booking #$bId Here"
+            applyScheduleLocally(view)
+        }
+
+        saveBtn.setOnClickListener {
             submitBooking(view)
+        }
+
+        if (startExpanded) {
+            stepChoice.visibility = View.GONE
+            bookingPanel.visibility = View.VISIBLE
+            if (!reschedulingCustomerName.isNullOrBlank()) {
+                etName.setText(reschedulingCustomerName)
+            }
+            if (!reschedulingBookingId.isNullOrBlank()) {
+                saveBtn.text = "Move Booking #$reschedulingBookingId Here"
+            }
+            renderDateChips(view)
+            loadDaySchedule(view)
+        }
+    }
+
+    private fun cancelBookingInline(view: View, bookingId: String) {
+        val btn = view.findViewById<TextView>(R.id.btnActionCancelBooking)
+        btn.isEnabled = false
+        btn.text = "Cancelling..."
+        val apiUrl = BrandConfig.getApiUrl(this)
+
+        executor.execute {
+            val (ok, msg) = ApiClient.cancelBooking(apiUrl, bookingId)
+            mainHandler.post {
+                if (overlayView == null) return@post
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                btn.isEnabled = true
+                btn.text = "Cancel Booking"
+                if (ok) {
+                    activeBookedSlot = null
+                    view.findViewById<LinearLayout>(R.id.layoutBookedAction).visibility = View.GONE
+                    scheduleCache.remove(selectedDate)
+                    loadDaySchedule(view)
+                }
+            }
         }
     }
 
@@ -206,10 +366,6 @@ class OverlayService : Service() {
         }
     }
 
-    /**
-     * Re-renders Services, Stylists, Summary counts, and Red/Green Slot Grid
-     * in <1ms locally with ZERO network calls!
-     */
     private fun applyScheduleLocally(view: View) {
         val sched = currentSchedule ?: return
         val banner = view.findViewById<TextView>(R.id.tvReturningInfo)
@@ -223,7 +379,6 @@ class OverlayService : Service() {
             return
         }
 
-        // Ensure valid selected service from sheet
         val services = sched.services
         if (services.isNotEmpty() && services.none { it.name.equals(selectedService, ignoreCase = true) }) {
             selectedService = services.first().name
@@ -232,20 +387,16 @@ class OverlayService : Service() {
             it.name.equals(selectedService, ignoreCase = true)
         }?.durationMinutes ?: 30
 
-        // Ensure valid selected stylist
         if (sched.stylists.isNotEmpty() && sched.stylists.none { it.name == selectedStylist }) {
             selectedStylist = sched.stylists.first().name
         }
 
-        // Compute total Free & Booked across all stylists for this date + service
         var totalFreeAll = 0
-        var totalBookedAll = 0
         val perStylistSlots = HashMap<String, List<TimeSlotItem>>()
         sched.stylists.forEach { st ->
             val list = ApiClient.computeSlotsForStylist(sched, st, activeServiceDuration)
             perStylistSlots[st.name] = list
             totalFreeAll += list.count { !it.isBooked }
-            totalBookedAll += list.count { it.isBooked }
         }
 
         tvFree.text = "● $totalFreeAll Free"
@@ -260,14 +411,19 @@ class OverlayService : Service() {
             banner.setBackgroundResource(R.drawable.bg_banner_green)
             banner.setTextColor(ContextCompat.getColor(this, R.color.green_available))
             val etName = view.findViewById<EditText>(R.id.etCustomerName)
-            if (!sched.returningName.isNullOrBlank()) {
-                banner.text = "Returning: ${sched.returningName} • Last: ${sched.returningLastService} w/ ${sched.returningLastStylist}"
-                if (etName.text.isNullOrBlank()) etName.setText(sched.returningName)
-            } else {
-                banner.text = "Service: $selectedService (${activeServiceDuration}m) • Tap Red slot for info"
+            when {
+                !reschedulingBookingId.isNullOrBlank() -> {
+                    banner.text = "Reschedule Mode (#$reschedulingBookingId): Pick a Green slot & tap Move!"
+                }
+                !sched.returningName.isNullOrBlank() -> {
+                    banner.text = "Returning: ${sched.returningName} • Last: ${sched.returningLastService} w/ ${sched.returningLastStylist}"
+                    if (etName.text.isNullOrBlank()) etName.setText(sched.returningName)
+                }
+                else -> {
+                    banner.text = "Service: $selectedService (${activeServiceDuration}m) • Tap Red slot to Cancel/Move"
+                }
             }
 
-            // Auto-pick first free (green) slot if current selection is blank or now booked
             val activeSlots = perStylistSlots[selectedStylist] ?: emptyList()
             val validSelected = activeSlots.firstOrNull { it.label12 == selectedTime && !it.isBooked }
             if (validSelected == null) {
@@ -276,7 +432,7 @@ class OverlayService : Service() {
         }
 
         renderServiceChips(view, services)
-        renderStylistChips(view, sched, perStylistSlots, activeServiceDuration)
+        renderStylistChips(view, sched, perStylistSlots)
         renderSlotsGrid(view, sched, perStylistSlots[selectedStylist] ?: emptyList())
     }
 
@@ -287,6 +443,8 @@ class OverlayService : Service() {
             val chip = createChip(opt.label, opt.isoDate == selectedDate) {
                 if (selectedDate != opt.isoDate) {
                     selectedDate = opt.isoDate
+                    activeBookedSlot = null
+                    view.findViewById<LinearLayout>(R.id.layoutBookedAction).visibility = View.GONE
                     renderDateChips(view)
                     loadDaySchedule(view)
                 }
@@ -306,7 +464,7 @@ class OverlayService : Service() {
             val chip = createChip(label, svc.name.equals(selectedService, ignoreCase = true)) {
                 if (!svc.name.equals(selectedService, ignoreCase = true)) {
                     selectedService = svc.name
-                    applyScheduleLocally(view) // INSTANT <1ms recalculation!
+                    applyScheduleLocally(view)
                 }
             }
             container.addView(chip)
@@ -316,8 +474,7 @@ class OverlayService : Service() {
     private fun renderStylistChips(
         view: View,
         sched: DayScheduleResult,
-        perStylistSlots: Map<String, List<TimeSlotItem>>,
-        durationMin: Int
+        perStylistSlots: Map<String, List<TimeSlotItem>>
     ) {
         val container = view.findViewById<LinearLayout>(R.id.containerStylists)
         container.removeAllViews()
@@ -346,9 +503,11 @@ class OverlayService : Service() {
             val chip = createChip(label, st.name == selectedStylist) {
                 if (selectedStylist != st.name) {
                     selectedStylist = st.name
+                    activeBookedSlot = null
+                    view.findViewById<LinearLayout>(R.id.layoutBookedAction).visibility = View.GONE
                     val stSlots = perStylistSlots[st.name] ?: emptyList()
                     selectedTime = stSlots.firstOrNull { !it.isBooked }?.label12 ?: ""
-                    applyScheduleLocally(view) // INSTANT <1ms switch!
+                    applyScheduleLocally(view)
                 }
             }
             container.addView(chip)
@@ -436,12 +595,14 @@ class OverlayService : Service() {
                         isFocusable = true
                         setOnClickListener {
                             if (slot.isBooked) {
-                                Toast.makeText(
-                                    context,
-                                    "Booked: ${slot.bookedBy} (${slot.bookedService}) ${slot.bookedRange}",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                activeBookedSlot = slot
+                                val bar = view.findViewById<LinearLayout>(R.id.layoutBookedAction)
+                                val info = view.findViewById<TextView>(R.id.tvBookedActionInfo)
+                                info.text = "#${slot.bookingId ?: "?"} • ${slot.bookedBy} • ${slot.bookedService}\n${slot.bookedRange}"
+                                bar.visibility = View.VISIBLE
                             } else {
+                                activeBookedSlot = null
+                                view.findViewById<LinearLayout>(R.id.layoutBookedAction).visibility = View.GONE
                                 selectedTime = slot.label12
                                 renderSlotsGrid(view, sched, slots)
                             }
@@ -469,15 +630,39 @@ class OverlayService : Service() {
             Toast.makeText(this, "Please select an available (Green) time slot", Toast.LENGTH_SHORT).show()
             return
         }
+
+        val apiUrl = BrandConfig.getApiUrl(this)
+        val saveBtn = view.findViewById<TextView>(R.id.btnSaveBooking)
+        saveBtn.isEnabled = false
+        val rescheduleId = reschedulingBookingId
+
+        if (!rescheduleId.isNullOrBlank()) {
+            saveBtn.text = "Moving #$rescheduleId..."
+            executor.execute {
+                val (ok, msg) = ApiClient.rescheduleBooking(
+                    apiUrl, rescheduleId, selectedDate, selectedTime, selectedStylist
+                )
+                mainHandler.post {
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    if (ok) {
+                        scheduleCache.clear()
+                        removeOverlayAndStop()
+                    } else {
+                        saveBtn.isEnabled = true
+                        saveBtn.text = "Move Booking #$rescheduleId Here"
+                        scheduleCache.remove(selectedDate)
+                        loadDaySchedule(view)
+                    }
+                }
+            }
+            return
+        }
+
         val nameInput = view.findViewById<EditText>(R.id.etCustomerName).text.toString().trim()
         val customerName = if (nameInput.isNotBlank()) nameInput else "Call Guest"
         val phoneToSave = if (callerPhone.isNotBlank()) callerPhone else BrandConfig.DEMO_TEST_PHONE
-        val apiUrl = BrandConfig.getApiUrl(this)
 
-        val saveBtn = view.findViewById<TextView>(R.id.btnSaveBooking)
-        saveBtn.isEnabled = false
         saveBtn.text = "Saving..."
-
         executor.execute {
             val (ok, msg) = ApiClient.createBooking(
                 apiUrl, selectedDate, selectedTime, selectedService, selectedStylist, customerName, phoneToSave
@@ -490,7 +675,6 @@ class OverlayService : Service() {
                 } else {
                     saveBtn.isEnabled = true
                     saveBtn.text = "Confirm & Save Booking"
-                    // Refresh day schedule in case someone else booked that slot
                     scheduleCache.remove(selectedDate)
                     loadDaySchedule(view)
                 }
@@ -539,7 +723,7 @@ class OverlayService : Service() {
         return list
     }
 
-    private fun removeOverlayAndStop() {
+    private fun removeOverlayOnly() {
         overlayView?.let {
             try {
                 windowManager?.removeView(it)
@@ -547,6 +731,10 @@ class OverlayService : Service() {
             }
             overlayView = null
         }
+    }
+
+    private fun removeOverlayAndStop() {
+        removeOverlayOnly()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

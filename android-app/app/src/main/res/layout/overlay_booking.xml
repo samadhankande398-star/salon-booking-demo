@@ -12,19 +12,20 @@
         android:elevation="14dp"
         android:orientation="vertical">
 
-        <!-- Branded Dark Top Bar with Infinity Logo -->
+        <!-- Branded Dark Top Bar (Draggable + Resize Toggle + Close) -->
         <LinearLayout
+            android:id="@+id/overlayHeaderBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_header_top"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="11dp">
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp">
 
             <ImageView
-                android:layout_width="44dp"
-                android:layout_height="26dp"
+                android:layout_width="40dp"
+                android:layout_height="24dp"
                 android:contentDescription="Infinity Logo"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_infinity_logo" />
@@ -32,7 +33,7 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -42,7 +43,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/salon_name"
                     android:textColor="@color/brand_accent"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -51,20 +52,36 @@
                     android:layout_height="wrap_content"
                     android:text="Incoming Call..."
                     android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp" />
             </LinearLayout>
+
+            <!-- Resize Height Toggle (S / M / L) -->
+            <TextView
+                android:id="@+id/btnResizeOverlay"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_chip_default"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Size: M"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnCloseOverlay"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
                 android:background="@drawable/bg_chip_default"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:text="✕"
                 android:textColor="@color/text_primary"
-                android:textSize="14sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -130,19 +147,19 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- STEP 2: Live Booking Panel -->
+        <!-- STEP 2: Live Booking Panel (Height dynamically capped in Kotlin!) -->
         <ScrollView
             android:id="@+id/layoutBookingPanel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:maxHeight="510dp"
+            android:fadeScrollbars="false"
             android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="13dp">
+                android:padding="12dp">
 
                 <!-- Top Live Summary Row: Free vs Booked Counts -->
                 <LinearLayout
@@ -158,7 +175,7 @@
                         android:layout_weight="1"
                         android:background="@drawable/bg_stat_green"
                         android:gravity="center"
-                        android:paddingVertical="7dp"
+                        android:paddingVertical="6dp"
                         android:text="● -- Free"
                         android:textColor="@color/green_available"
                         android:textSize="12sp"
@@ -172,14 +189,14 @@
                         android:layout_weight="1"
                         android:background="@drawable/bg_stat_red"
                         android:gravity="center"
-                        android:paddingVertical="7dp"
+                        android:paddingVertical="6dp"
                         android:text="● -- Booked"
                         android:textColor="@color/red_busy"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Status / Returning Customer Banner -->
+                <!-- Status / Returning Customer / Reschedule Mode Banner -->
                 <TextView
                     android:id="@+id/tvReturningInfo"
                     android:layout_width="match_parent"
@@ -187,7 +204,7 @@
                     android:layout_marginTop="7dp"
                     android:background="@drawable/bg_banner_green"
                     android:paddingHorizontal="10dp"
-                    android:paddingVertical="7dp"
+                    android:paddingVertical="6dp"
                     android:text="Loading schedule..."
                     android:textColor="@color/green_available"
                     android:textSize="11sp"
@@ -197,7 +214,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="9dp"
+                    android:layout_marginTop="8dp"
                     android:text="1. Choose Date"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp"
@@ -216,12 +233,12 @@
                         android:orientation="horizontal" />
                 </HorizontalScrollView>
 
-                <!-- 2. Service Selection (Instant Local Recalc) -->
+                <!-- 2. Service Selection -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="9dp"
-                    android:text="2. Choose Service (Slots adjust by duration)"
+                    android:layout_marginTop="8dp"
+                    android:text="2. Choose Service"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -244,7 +261,7 @@
                     android:id="@+id/tvStylistsHeader"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="9dp"
+                    android:layout_marginTop="8dp"
                     android:text="3. Choose Stylist"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp"
@@ -267,7 +284,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="9dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -305,6 +322,78 @@
                     android:layout_marginTop="6dp"
                     android:orientation="vertical" />
 
+                <!-- Inline Action Bar for Red (Booked) Slot: 1-Tap Cancel / Reschedule -->
+                <LinearLayout
+                    android:id="@+id/layoutBookedAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_stat_red"
+                    android:orientation="vertical"
+                    android:padding="10dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvBookedActionInfo"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="#1 • Booked"
+                        android:textColor="@color/red_busy"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnActionCancelBooking"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_slot_booked"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="Cancel Booking"
+                            android:textColor="@color/red_busy"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnActionRescheduleBooking"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_btn_copper"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="Reschedule"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnActionDismiss"
+                            android:layout_width="wrap_content"
+                            android:layout_height="34dp"
+                            android:background="@drawable/bg_chip_default"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingHorizontal="10dp"
+                            android:text="✕"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
                 <!-- 5. Customer Name -->
                 <EditText
                     android:id="@+id/etCustomerName"
@@ -318,7 +407,7 @@
                     android:textColorHint="@color/text_secondary"
                     android:textSize="13sp" />
 
-                <!-- Save Booking Button -->
+                <!-- Save / Reschedule Booking Button -->
                 <TextView
                     android:id="@+id/btnSaveBooking"
                     android:layout_width="match_parent"

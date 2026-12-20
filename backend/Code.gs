@@ -161,6 +161,14 @@ function doPost(e) {
       return jsonResponse(result);
     }
 
+    if (action === 'cancel') {
+      return jsonResponse(cancelBooking(body));
+    }
+
+    if (action === 'reschedule') {
+      return jsonResponse(rescheduleBooking(body));
+    }
+
     return jsonResponse({ ok: false, error: 'Unknown action' });
   } catch (err) {
     return jsonResponse({ ok: false, error: err.message });
@@ -544,6 +552,89 @@ function getServicesList(ss) {
   return list;
 }
 
+function cancelBooking(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAMES.BOOKINGS);
+  const targetId = String(data.bookingId || '').trim();
+  if (!targetId) {
+    return { ok: false, error: 'Booking ID is required' };
+  }
+
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]).trim() === targetId) {
+      const statusCell = sheet.getRange(i + 1, 9);
+      statusCell.setValue('Cancelled');
+      statusCell.setBackground('#FDECEC').setFontColor('#D93838').setFontWeight('bold').setHorizontalAlignment('center');
+      return {
+        ok: true,
+        bookingId: targetId,
+        message: 'Booking #' + targetId + ' cancelled! Slot is now Free (Green).'
+      };
+    }
+  }
+  return { ok: false, error: 'Booking #' + targetId + ' not found' };
+}
+
+function rescheduleBooking(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const config = getConfigMap(ss);
+  const sheet = ss.getSheetByName(SHEET_NAMES.BOOKINGS);
+  const targetId = String(data.bookingId || '').trim();
+  const newDate = String(data.date || '').trim();
+  const newTime = String(data.time || '').trim();
+  const newStylist = String(data.stylist || '').trim();
+
+  if (!targetId || !newDate || !newTime || !newStylist) {
+    return { ok: false, error: 'Booking ID, date, time, and stylist are required' };
+  }
+
+  const rows = sheet.getDataRange().getValues();
+  let foundRow = -1;
+  let serviceName = 'Advance & Creative Haircut';
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]).trim() === targetId) {
+      foundRow = i + 1;
+      serviceName = String(rows[i][6] || serviceName).trim();
+      break;
+    }
+  }
+  if (foundRow === -1) {
+    return { ok: false, error: 'Booking #' + targetId + ' not found' };
+  }
+
+  const duration = getServiceDuration(ss, serviceName);
+  const buffer = parseInt(config.BUFFER_MINUTES || '10', 10);
+  const startMin = timeToMinutes(newTime);
+  const endMin = startMin + duration + buffer;
+  const startTime12 = minutesToTime12(startMin);
+  const endTime12 = minutesToTime12(endMin);
+
+  // Double-booking guard (exclude this bookingId itself)
+  const existing = getBookingsForDate(ss, newDate).filter(function (b) {
+    return b.stylist === newStylist && String(b.bookingId) !== targetId;
+  });
+  const conflict = existing.some(function (b) {
+    return !(endMin <= b.startMin || startMin >= b.endMin);
+  });
+  if (conflict) {
+    return { ok: false, error: newStylist + ' is already booked at ' + startTime12 };
+  }
+
+  sheet.getRange(foundRow, 2).setValue(newDate);
+  sheet.getRange(foundRow, 3).setNumberFormat('@').setValue(startTime12);
+  sheet.getRange(foundRow, 4).setNumberFormat('@').setValue(endTime12);
+  sheet.getRange(foundRow, 8).setValue(newStylist);
+  sheet.getRange(foundRow, 9).setValue('Confirmed').setBackground('#E6F7EE').setFontColor('#1E9E5A').setFontWeight('bold').setHorizontalAlignment('center');
+  sheet.getRange(foundRow, 10).setValue('No').setBackground('#FEF3C7').setFontColor('#B45309').setFontWeight('bold').setHorizontalAlignment('center');
+
+  return {
+    ok: true,
+    bookingId: targetId,
+    message: 'Booking #' + targetId + ' rescheduled to ' + newDate + ' at ' + startTime12 + ' (' + newStylist + ')'
+  };
+}
+
 function getBookingsForDate(ss, dateStr) {
   const sheet = ss.getSheetByName(SHEET_NAMES.BOOKINGS);
   const rows = sheet.getDataRange().getValues();
@@ -556,10 +647,12 @@ function getBookingsForDate(ss, dateStr) {
     const status = String(rows[i][8]).trim();
     if (rDate === dateStr && status === 'Confirmed') {
       list.push({
+        bookingId: String(rows[i][0]).trim(),
         stylist: String(rows[i][7]).trim(),
         startMin: timeToMinutes(rows[i][2]),
         endMin: timeToMinutes(rows[i][3]),
         customerName: String(rows[i][4] || 'Booked').trim(),
+        phone: normalizePhone(String(rows[i][5] || '')),
         service: String(rows[i][6] || '').trim()
       });
     }

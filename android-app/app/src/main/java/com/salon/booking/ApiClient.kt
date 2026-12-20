@@ -22,10 +22,12 @@ data class StylistScheduleInfo(
 )
 
 data class BookingBlock(
+    val bookingId: String,
     val stylist: String,
     val startMin: Int,
     val endMin: Int,
     val customerName: String,
+    val phone: String,
     val service: String
 )
 
@@ -49,6 +51,7 @@ data class TimeSlotItem(
     val label12: String,
     val startMin: Int,
     val isBooked: Boolean,
+    val bookingId: String? = null,
     val bookedBy: String? = null,
     val bookedService: String? = null,
     val bookedRange: String? = null
@@ -134,10 +137,12 @@ object ApiClient {
                     val obj = bookingsArr.getJSONObject(i)
                     bookings.add(
                         BookingBlock(
+                            bookingId = obj.optString("bookingId", ""),
                             stylist = obj.optString("stylist"),
                             startMin = obj.optInt("startMin", 0),
                             endMin = obj.optInt("endMin", 0),
                             customerName = obj.optString("customerName", "Booked"),
+                            phone = obj.optString("phone", ""),
                             service = obj.optString("service", "")
                         )
                     )
@@ -212,6 +217,7 @@ object ApiClient {
                             label12 = minutesToTime12(m),
                             startMin = m,
                             isBooked = true,
+                            bookingId = conflict.bookingId,
                             bookedBy = conflict.customerName,
                             bookedService = conflict.service,
                             bookedRange = range
@@ -293,6 +299,62 @@ object ApiClient {
         } catch (e: Exception) {
             Pair(false, e.message ?: "Network error")
         }
+    }
+
+    fun cancelBooking(baseUrl: String, bookingId: String): Pair<Boolean, String> {
+        if (baseUrl.isBlank()) {
+            return Pair(true, "Demo Mode: Booking #$bookingId cancelled")
+        }
+        return try {
+            val payload = JSONObject().apply {
+                put("action", "cancel")
+                put("bookingId", bookingId)
+            }
+            postJson(baseUrl, payload)
+        } catch (e: Exception) {
+            Pair(false, e.message ?: "Network error")
+        }
+    }
+
+    fun rescheduleBooking(
+        baseUrl: String,
+        bookingId: String,
+        newDate: String,
+        newTime: String,
+        newStylist: String
+    ): Pair<Boolean, String> {
+        if (baseUrl.isBlank()) {
+            return Pair(true, "Demo Mode: Booking #$bookingId rescheduled to $newDate $newTime ($newStylist)")
+        }
+        return try {
+            val payload = JSONObject().apply {
+                put("action", "reschedule")
+                put("bookingId", bookingId)
+                put("date", newDate)
+                put("time", newTime)
+                put("stylist", newStylist)
+            }
+            postJson(baseUrl, payload)
+        } catch (e: Exception) {
+            Pair(false, e.message ?: "Network error")
+        }
+    }
+
+    private fun postJson(baseUrl: String, payload: JSONObject): Pair<Boolean, String> {
+        val conn = (URL(baseUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 6000
+            readTimeout = 8000
+            instanceFollowRedirects = true
+            setRequestProperty("Content-Type", "application/json")
+        }
+        OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+        val responseText = readStream(conn)
+        val json = JSONObject(responseText)
+        val ok = json.optBoolean("ok", false)
+        val msg = if (ok) json.optString("message", "Success!") else json.optString("error", "Failed")
+        return Pair(ok, msg)
     }
 
     private fun readStream(conn: HttpURLConnection): String {
