@@ -23,6 +23,7 @@ class CallReceiver : BroadcastReceiver() {
                 val serviceIntent = Intent(context, OverlayService::class.java).apply {
                     action = OverlayService.ACTION_SHOW
                     putExtra(OverlayService.EXTRA_PHONE, incomingNumber)
+                    putExtra(OverlayService.EXTRA_IS_DEMO, false)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(serviceIntent)

@@ -47,8 +47,8 @@ object ApiClient {
 
             val conn = (URL(baseUrl + query).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 8000
-                readTimeout = 8000
+                connectTimeout = 5000
+                readTimeout = 7000
                 instanceFollowRedirects = true
             }
 
@@ -142,8 +142,8 @@ object ApiClient {
             val conn = (URL(baseUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
-                connectTimeout = 10000
-                readTimeout = 10000
+                connectTimeout = 6000
+                readTimeout = 8000
                 instanceFollowRedirects = true
                 setRequestProperty("Content-Type", "application/json")
             }
@@ -168,10 +168,10 @@ object ApiClient {
      * Offline/Demo fallback when API URL is not set yet.
      */
     private fun demoFallbackAvailability(service: String): AvailabilityResult {
-        val sampleSlots = listOf("15:30", "16:00", "16:30", "17:30", "18:00")
+        val sampleSlots = listOf("03:30 PM", "04:00 PM", "04:30 PM", "05:30 PM", "06:00 PM")
         val stylists = listOf(
             StylistInfo("Ganesh", "Free Now", recommended = true, freeSlotsCount = 5, freeSlots = sampleSlots),
-            StylistInfo("Rohit", "Free Now", recommended = true, freeSlotsCount = 4, freeSlots = listOf("16:00", "16:30", "17:30", "18:30")),
+            StylistInfo("Rohit", "Free Now", recommended = true, freeSlotsCount = 4, freeSlots = listOf("04:00 PM", "04:30 PM", "05:30 PM", "06:30 PM")),
             StylistInfo("Nisha", "Free Now", recommended = service.contains("Facial") || service.contains("Makeup"), freeSlotsCount = 4, freeSlots = sampleSlots)
         )
         return AvailabilityResult(

@@ -62,7 +62,7 @@ function setupDemoSheet() {
   stylistsSheet.appendRow(['Nisha', 'Facial & Skin Care, Hair Styling, Makeup, Nails, Nose Blackhead Removal', 'Yes', '09:00', '20:00']);
   stylistsSheet.getRange('A1:E1').setFontWeight('bold').setBackground('#111214').setFontColor('#f7f5f0');
 
-  // 4. Bookings Tab
+  // 4. Bookings Tab (Clean empty table, BookingID starts from 1)
   let bookingsSheet = ss.getSheetByName(SHEET_NAMES.BOOKINGS) || ss.insertSheet(SHEET_NAMES.BOOKINGS);
   bookingsSheet.clear();
   bookingsSheet.appendRow([
@@ -72,21 +72,14 @@ function setupDemoSheet() {
   ]);
   bookingsSheet.getRange('A1:K1').setFontWeight('bold').setBackground('#111214').setFontColor('#f7f5f0');
 
-  // Add 2 sample bookings for today so demo shows busy/free stylists immediately
-  const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  bookingsSheet.appendRow(['BK-1001', today, '16:00', '16:55', 'Samadhan (Test)', '9637317939', 'Advance & Creative Haircut', 'Ganesh', 'Confirmed', 'No', new Date()]);
-  bookingsSheet.appendRow(['BK-1002', today, '17:00', '18:10', 'Neha Verma', '9637317939', 'Facial & Skin Care', 'Nisha', 'Confirmed', 'No', new Date()]);
-
   // Apply clean Infinity Salon theme styling to all tabs
   styleSheetTable(configSheet, 3);
   styleSheetTable(servicesSheet, 3);
   styleSheetTable(stylistsSheet, 5);
   styleSheetTable(bookingsSheet, 11);
 
-  // Highlight Active & Status badges
+  // Highlight Active badge in Stylists tab
   stylistsSheet.getRange('C2:C4').setBackground('#E6F7EE').setFontColor('#1E9E5A').setFontWeight('bold').setHorizontalAlignment('center');
-  styleBookingRow(bookingsSheet, 2);
-  styleBookingRow(bookingsSheet, 3);
 
   SpreadsheetApp.flush();
 }
@@ -243,9 +236,9 @@ function getAvailability(dateStr, serviceName, phone) {
         return !(candidateEnd <= b.startMin || m >= b.endMin);
       });
       if (!hasConflict) {
-        const slotStr = minutesToTime(m);
+        const slotStr = minutesToTime12(m);
         freeSlots.push(slotStr);
-        globalFreeSlotsSet[slotStr] = true;
+        globalFreeSlotsSet[m] = slotStr;
       }
     }
 
@@ -260,7 +253,7 @@ function getAvailability(dateStr, serviceName, phone) {
       isExpert: isExpert,
       status: isBusyNow ? 'Busy Now' : 'Free Now',
       freeSlotsCount: freeSlots.length,
-      freeSlots: freeSlots.slice(0, 8), // Top 8 slots for clean mobile UI
+      freeSlots: freeSlots.slice(0, 12), // Top 12 slots in 12-hr AM/PM format
       recommended: isExpert && freeSlots.length > 0 && !isBusyNow
     });
   });
@@ -271,7 +264,10 @@ function getAvailability(dateStr, serviceName, phone) {
     return b.freeSlotsCount - a.freeSlotsCount;
   });
 
-  const allFreeSlots = Object.keys(globalFreeSlotsSet).sort();
+  const allFreeSlots = Object.keys(globalFreeSlotsSet)
+    .map(function (k) { return parseInt(k, 10); })
+    .sort(function (a, b) { return a - b; })
+    .map(function (m) { return globalFreeSlotsSet[m]; });
 
   return {
     ok: true,
@@ -307,7 +303,8 @@ function createBooking(data) {
   const buffer = parseInt(config.BUFFER_MINUTES || '10', 10);
   const startMin = timeToMinutes(startTime);
   const endMin = startMin + duration + buffer;
-  const endTime = minutesToTime(endMin);
+  const startTime12 = minutesToTime12(startMin);
+  const endTime12 = minutesToTime12(endMin);
 
   // Double-booking guard
   const existing = getBookingsForDate(ss, dateStr).filter(function (b) {
@@ -318,15 +315,15 @@ function createBooking(data) {
   });
 
   if (conflict) {
-    return { ok: false, error: stylistName + ' is already booked at ' + startTime };
+    return { ok: false, error: stylistName + ' is already booked at ' + startTime12 };
   }
 
-  const bookingId = 'BK-' + Math.floor(1000 + Math.random() * 9000);
+  const bookingId = getNextBookingId(bookingsSheet);
   bookingsSheet.appendRow([
     bookingId,
     dateStr,
-    startTime,
-    endTime,
+    startTime12,
+    endTime12,
     customerName,
     phone,
     serviceName,
@@ -335,19 +332,21 @@ function createBooking(data) {
     'No',
     new Date()
   ]);
-  styleBookingRow(bookingsSheet, bookingsSheet.getLastRow());
+  const newRow = bookingsSheet.getLastRow();
+  bookingsSheet.getRange(newRow, 3, 1, 2).setNumberFormat('@');
+  styleBookingRow(bookingsSheet, newRow);
 
   // Send instant WhatsApp confirmation if configured
   const waStatus = sendWhatsAppText(
     config,
     phone,
-    'Namaste ' + customerName + '! Aapki ' + serviceName + ' booking ' + dateStr + ' ko ' + startTime + ' baje ' + stylistName + ' ke saath ' + (config.SALON_NAME || 'Salon') + ' mein confirm ho gayi hai. Booking ID: ' + bookingId
+    'Namaste ' + customerName + '! Aapki ' + serviceName + ' booking ' + dateStr + ' ko ' + startTime12 + ' baje ' + stylistName + ' ke saath ' + (config.SALON_NAME || 'Salon') + ' mein confirm ho gayi hai. Booking ID: #' + bookingId
   );
 
   return {
     ok: true,
     bookingId: bookingId,
-    message: 'Booking confirmed for ' + customerName + ' with ' + stylistName + ' at ' + startTime,
+    message: 'Booking #' + bookingId + ' confirmed for ' + customerName + ' with ' + stylistName + ' at ' + startTime12,
     whatsappStatus: waStatus
   };
 }
@@ -516,13 +515,32 @@ function normalizePhone(phone) {
   return digits.length > 10 ? digits.slice(-10) : digits;
 }
 
+function getNextBookingId(sheet) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) return '1';
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  let maxId = 0;
+  for (let i = 0; i < ids.length; i++) {
+    const n = parseInt(String(ids[i][0]).replace(/\D/g, ''), 10);
+    if (!isNaN(n) && n > maxId) maxId = n;
+  }
+  return String(maxId + 1);
+}
+
 function formatTimeValue(val, tz) {
   if (val instanceof Date) {
-    return Utilities.formatDate(val, tz, 'HH:mm');
+    return Utilities.formatDate(val, tz, 'hh:mm a');
   }
   const str = String(val).trim();
-  const match = str.match(/(\d{1,2}):(\d{2})/);
-  return match ? ((match[1].length === 1 ? '0' : '') + match[1] + ':' + match[2]) : str;
+  const m12 = str.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+  if (m12) {
+    return (m12[1].length === 1 ? '0' : '') + m12[1] + ':' + m12[2] + ' ' + m12[3].toUpperCase();
+  }
+  const m24 = str.match(/(\d{1,2}):(\d{2})/);
+  if (m24) {
+    return minutesToTime12((parseInt(m24[1], 10) || 0) * 60 + (parseInt(m24[2], 10) || 0));
+  }
+  return str;
 }
 
 function timeToMinutes(t) {
@@ -530,9 +548,18 @@ function timeToMinutes(t) {
     return t.getHours() * 60 + t.getMinutes();
   }
   const str = String(t).trim();
-  const match = str.match(/(\d{1,2}):(\d{2})/);
-  if (match) {
-    return (parseInt(match[1], 10) || 0) * 60 + (parseInt(match[2], 10) || 0);
+  const m12 = str.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+  if (m12) {
+    let hh = parseInt(m12[1], 10) || 0;
+    const mm = parseInt(m12[2], 10) || 0;
+    const ampm = m12[3].toUpperCase();
+    if (ampm === 'PM' && hh < 12) hh += 12;
+    if (ampm === 'AM' && hh === 12) hh = 0;
+    return hh * 60 + mm;
+  }
+  const m24 = str.match(/(\d{1,2}):(\d{2})/);
+  if (m24) {
+    return (parseInt(m24[1], 10) || 0) * 60 + (parseInt(m24[2], 10) || 0);
   }
   return 0;
 }
@@ -541,6 +568,15 @@ function minutesToTime(m) {
   const hh = Math.floor(m / 60);
   const mm = m % 60;
   return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+}
+
+function minutesToTime12(m) {
+  let hh = Math.floor(m / 60);
+  const mm = m % 60;
+  const ampm = hh >= 12 ? 'PM' : 'AM';
+  hh = hh % 12;
+  if (hh === 0) hh = 12;
+  return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm + ' ' + ampm;
 }
 
 function jsonResponse(obj) {

@@ -35,22 +35,28 @@ class OverlayService : Service() {
         const val ACTION_SHOW = "com.salon.booking.SHOW"
         const val ACTION_CALL_ENDED = "com.salon.booking.CALL_ENDED"
         const val EXTRA_PHONE = "extra_phone"
+        const val EXTRA_IS_DEMO = "extra_is_demo"
         private const val CHANNEL_ID = "salon_overlay_channel"
         private const val NOTIF_ID = 101
     }
 
+    private data class DateOption(val isoDate: String, val label: String)
+
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var callerPhone: String = ""
+    private var isDemoCall: Boolean = false
     private var selectedDate: String = ""
     private var selectedService: String = BrandConfig.DEFAULT_SERVICES.first()
     private var selectedStylist: String = ""
     private var selectedTime: String = ""
     private var isClosedDay: Boolean = false
     private var currentStylists: List<StylistInfo> = emptyList()
+    private var dateOptions: List<DateOption> = emptyList()
+    private val availabilityCache = HashMap<String, AvailabilityResult>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -59,20 +65,36 @@ class OverlayService : Service() {
         createNotificationChannel()
         startForeground(NOTIF_ID, buildNotification())
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        selectedDate = formatDateOffset(0)
+        dateOptions = buildDateOptions(7)
+        selectedDate = dateOptions.first().isoDate
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_SHOW -> {
-                val phone = intent.getStringExtra(EXTRA_PHONE) ?: ""
-                callerPhone = if (phone.isNotBlank()) phone else BrandConfig.DEMO_TEST_PHONE
-                selectedDate = formatDateOffset(0)
-                selectedService = BrandConfig.DEFAULT_SERVICES.first()
-                selectedStylist = ""
-                selectedTime = ""
-                isClosedDay = false
-                showOverlay()
+                val incoming = intent.getStringExtra(EXTRA_PHONE)?.trim() ?: ""
+                val demoFlag = intent.getBooleanExtra(EXTRA_IS_DEMO, false)
+
+                if (overlayView == null) {
+                    isDemoCall = demoFlag
+                    callerPhone = when {
+                        incoming.isNotBlank() -> incoming
+                        demoFlag -> BrandConfig.DEMO_TEST_PHONE
+                        else -> ""
+                    }
+                    dateOptions = buildDateOptions(7)
+                    selectedDate = dateOptions.first().isoDate
+                    selectedService = BrandConfig.DEFAULT_SERVICES.first()
+                    selectedStylist = ""
+                    selectedTime = ""
+                    isClosedDay = false
+                    availabilityCache.clear()
+                    showOverlay()
+                } else if (incoming.isNotBlank()) {
+                    // Android 9+ often sends real number on 2nd RINGING broadcast
+                    callerPhone = incoming
+                    overlayView?.findViewById<TextView>(R.id.tvCallerNumber)?.text = formatCallerHeader()
+                }
             }
             ACTION_CALL_ENDED -> {
                 val bookingPanel = overlayView?.findViewById<ScrollView>(R.id.layoutBookingPanel)
@@ -86,12 +108,15 @@ class OverlayService : Service() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun showOverlay() {
-        if (overlayView != null) {
-            overlayView?.findViewById<TextView>(R.id.tvCallerNumber)?.text = "Incoming: $callerPhone"
-            return
+    private fun formatCallerHeader(): String {
+        return when {
+            callerPhone.isNotBlank() && isDemoCall -> "Demo Call: $callerPhone"
+            callerPhone.isNotBlank() -> "Incoming: $callerPhone"
+            else -> "Incoming Call..."
         }
+    }
 
+    private fun showOverlay() {
         val inflater = LayoutInflater.from(this)
         val view = inflater.inflate(R.layout.overlay_booking, null)
         overlayView = view
@@ -111,7 +136,7 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(28)
+            y = dp(24)
         }
 
         setupOverlayViews(view)
@@ -121,14 +146,14 @@ class OverlayService : Service() {
         view.animate()
             .alpha(1f)
             .translationY(0f)
-            .setDuration(220)
+            .setDuration(200)
             .setInterpolator(DecelerateInterpolator())
             .start()
     }
 
     private fun setupOverlayViews(view: View) {
         view.findViewById<TextView>(R.id.tvOverlaySalon).text = BrandConfig.SALON_NAME
-        view.findViewById<TextView>(R.id.tvCallerNumber).text = "Incoming: +91 $callerPhone"
+        view.findViewById<TextView>(R.id.tvCallerNumber).text = formatCallerHeader()
 
         val cardContainer = view.findViewById<ViewGroup>(R.id.cardContainer)
         val stepChoice = view.findViewById<LinearLayout>(R.id.layoutStepChoice)
@@ -146,26 +171,26 @@ class OverlayService : Service() {
             TransitionManager.beginDelayedTransition(cardContainer)
             stepChoice.visibility = View.GONE
             bookingPanel.visibility = View.VISIBLE
+            renderDateChips(view)
             renderServiceChips(view)
-            loadLiveAvailability(view)
-        }
-
-        val btnToday = view.findViewById<TextView>(R.id.btnDateToday)
-        val btnTomorrow = view.findViewById<TextView>(R.id.btnDateTomorrow)
-
-        btnToday.setOnClickListener {
-            selectedDate = formatDateOffset(0)
-            styleDateButtons(btnToday, btnTomorrow, isToday = true)
-            loadLiveAvailability(view)
-        }
-        btnTomorrow.setOnClickListener {
-            selectedDate = formatDateOffset(1)
-            styleDateButtons(btnToday, btnTomorrow, isToday = false)
             loadLiveAvailability(view)
         }
 
         view.findViewById<TextView>(R.id.btnSaveBooking).setOnClickListener {
             submitBooking(view)
+        }
+    }
+
+    private fun renderDateChips(view: View) {
+        val container = view.findViewById<LinearLayout>(R.id.containerDates)
+        container.removeAllViews()
+        dateOptions.forEach { opt ->
+            val chip = createChip(opt.label, opt.isoDate == selectedDate) {
+                selectedDate = opt.isoDate
+                renderDateChips(view)
+                loadLiveAvailability(view)
+            }
+            container.addView(chip)
         }
     }
 
@@ -183,6 +208,13 @@ class OverlayService : Service() {
     }
 
     private fun loadLiveAvailability(view: View) {
+        val cacheKey = "$selectedDate|$selectedService"
+        val cached = availabilityCache[cacheKey]
+        if (cached != null) {
+            applyAvailabilityResult(view, cached)
+            return
+        }
+
         val banner = view.findViewById<TextView>(R.id.tvReturningInfo)
         banner.setBackgroundResource(R.drawable.bg_banner_green)
         banner.setTextColor(ContextCompat.getColor(this, R.color.green_available))
@@ -190,56 +222,67 @@ class OverlayService : Service() {
 
         val apiUrl = BrandConfig.getApiUrl(this)
         val phoneToSend = if (callerPhone.isNotBlank()) callerPhone else BrandConfig.DEMO_TEST_PHONE
+        val reqKey = cacheKey
 
         executor.execute {
             val result = ApiClient.fetchAvailability(apiUrl, selectedDate, selectedService, phoneToSend)
             mainHandler.post {
                 if (overlayView == null) return@post
-                if (!result.ok) {
-                    banner.setBackgroundResource(R.drawable.bg_banner_red)
-                    banner.setTextColor(ContextCompat.getColor(this, R.color.red_busy))
-                    banner.text = "Error: ${result.error}"
-                    return@post
+                if (result.ok) {
+                    availabilityCache[reqKey] = result
                 }
-
-                isClosedDay = result.isClosedDay
-                currentStylists = result.stylists
-
-                if (isClosedDay) {
-                    selectedStylist = ""
-                    selectedTime = ""
-                    banner.setBackgroundResource(R.drawable.bg_banner_red)
-                    banner.setTextColor(ContextCompat.getColor(this, R.color.red_busy))
-                    banner.text = "Closed on Monday — Please select Today or another day"
-                } else {
-                    val recStylist = currentStylists.firstOrNull { it.recommended && it.freeSlots.isNotEmpty() }
-                        ?: currentStylists.firstOrNull { it.freeSlots.isNotEmpty() }
-                        ?: currentStylists.firstOrNull()
-
-                    if (recStylist != null) {
-                        selectedStylist = recStylist.name
-                        selectedTime = recStylist.freeSlots.firstOrNull() ?: ""
-                    } else {
-                        selectedStylist = ""
-                        selectedTime = ""
-                    }
-
-                    banner.setBackgroundResource(R.drawable.bg_banner_green)
-                    banner.setTextColor(ContextCompat.getColor(this, R.color.green_available))
-                    val etName = view.findViewById<EditText>(R.id.etCustomerName)
-                    if (!result.returningName.isNullOrBlank()) {
-                        banner.text = "Returning: ${result.returningName} (Last: ${result.returningLastService} w/ ${result.returningLastStylist}) • ${result.totalEmptySlots} slots"
-                        if (etName.text.isNullOrBlank()) etName.setText(result.returningName)
-                    } else {
-                        val recText = recStylist?.let { "★ ${it.name} (${it.status})" } ?: ""
-                        banner.text = "${result.totalEmptySlots} slots open • $recText"
-                    }
+                if ("$selectedDate|$selectedService" == reqKey) {
+                    applyAvailabilityResult(view, result)
                 }
-
-                renderStylistChips(view)
-                renderSlotChips(view)
             }
         }
+    }
+
+    private fun applyAvailabilityResult(view: View, result: AvailabilityResult) {
+        val banner = view.findViewById<TextView>(R.id.tvReturningInfo)
+        if (!result.ok) {
+            banner.setBackgroundResource(R.drawable.bg_banner_red)
+            banner.setTextColor(ContextCompat.getColor(this, R.color.red_busy))
+            banner.text = "Error: ${result.error}"
+            return
+        }
+
+        isClosedDay = result.isClosedDay
+        currentStylists = result.stylists
+
+        if (isClosedDay) {
+            selectedStylist = ""
+            selectedTime = ""
+            banner.setBackgroundResource(R.drawable.bg_banner_red)
+            banner.setTextColor(ContextCompat.getColor(this, R.color.red_busy))
+            banner.text = "Closed on Monday — Please pick another date"
+        } else {
+            val recStylist = currentStylists.firstOrNull { it.recommended && it.freeSlots.isNotEmpty() }
+                ?: currentStylists.firstOrNull { it.freeSlots.isNotEmpty() }
+                ?: currentStylists.firstOrNull()
+
+            if (recStylist != null) {
+                selectedStylist = recStylist.name
+                selectedTime = recStylist.freeSlots.firstOrNull() ?: ""
+            } else {
+                selectedStylist = ""
+                selectedTime = ""
+            }
+
+            banner.setBackgroundResource(R.drawable.bg_banner_green)
+            banner.setTextColor(ContextCompat.getColor(this, R.color.green_available))
+            val etName = view.findViewById<EditText>(R.id.etCustomerName)
+            if (!result.returningName.isNullOrBlank()) {
+                banner.text = "Returning: ${result.returningName} (Last: ${result.returningLastService} w/ ${result.returningLastStylist}) • ${result.totalEmptySlots} slots"
+                if (etName.text.isNullOrBlank()) etName.setText(result.returningName)
+            } else {
+                val recText = recStylist?.let { "★ ${it.name} (${it.status})" } ?: ""
+                banner.text = "${result.totalEmptySlots} slots open • $recText"
+            }
+        }
+
+        renderStylistChips(view)
+        renderSlotChips(view)
     }
 
     private fun renderStylistChips(view: View) {
@@ -266,7 +309,7 @@ class OverlayService : Service() {
 
         if (slots.isEmpty()) {
             val tv = TextView(this).apply {
-                text = if (isClosedDay) "Salon closed on Monday" else "No free slots left today — try Tomorrow"
+                text = if (isClosedDay) "Salon closed on Monday" else "No free slots left — pick another date"
                 setTextColor(ContextCompat.getColor(context, R.color.red_busy))
                 textSize = 12f
                 setPadding(dp(4), dp(8), dp(4), dp(8))
@@ -286,7 +329,7 @@ class OverlayService : Service() {
 
     private fun submitBooking(view: View) {
         if (isClosedDay) {
-            Toast.makeText(this, "Salon is closed on Monday! Please select Today.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Salon is closed on Monday! Please choose another date.", Toast.LENGTH_LONG).show()
             return
         }
         if (selectedStylist.isBlank() || selectedTime.isBlank()) {
@@ -309,6 +352,7 @@ class OverlayService : Service() {
             mainHandler.post {
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 if (ok) {
+                    availabilityCache.clear()
                     removeOverlayAndStop()
                 } else {
                     saveBtn.isEnabled = true
@@ -338,20 +382,25 @@ class OverlayService : Service() {
         }
     }
 
-    private fun styleDateButtons(btnToday: TextView, btnTomorrow: TextView, isToday: Boolean) {
-        val activeTxt = ContextCompat.getColor(this, R.color.brand_surface)
-        val inactiveTxt = ContextCompat.getColor(this, R.color.text_primary)
-
-        btnToday.setBackgroundResource(if (isToday) R.drawable.bg_chip_selected else R.drawable.bg_chip_default)
-        btnToday.setTextColor(if (isToday) activeTxt else inactiveTxt)
-        btnTomorrow.setBackgroundResource(if (!isToday) R.drawable.bg_chip_selected else R.drawable.bg_chip_default)
-        btnTomorrow.setTextColor(if (!isToday) activeTxt else inactiveTxt)
-    }
-
-    private fun formatDateOffset(days: Int): String {
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, days)
-        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+    private fun buildDateOptions(days: Int): List<DateOption> {
+        val list = mutableListOf<DateOption>()
+        val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val dayFmt = SimpleDateFormat("EEE d MMM", Locale.US)
+        for (i in 0 until days) {
+            val cal = Calendar.getInstance()
+            cal.add(Calendar.DAY_OF_YEAR, i)
+            val iso = isoFmt.format(cal.time)
+            val isMon = cal.get(Calendar.DAY_OF_WEEK) == Calendar.MONDAY
+            val label = when {
+                i == 0 -> "Today"
+                i == 1 && isMon -> "Tomorrow (Off)"
+                i == 1 -> "Tomorrow"
+                isMon -> "${dayFmt.format(cal.time)} (Off)"
+                else -> dayFmt.format(cal.time)
+            }
+            list.add(DateOption(iso, label))
+        }
+        return list
     }
 
     private fun removeOverlayAndStop() {

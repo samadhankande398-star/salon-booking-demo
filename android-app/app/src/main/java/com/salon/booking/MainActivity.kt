@@ -72,6 +72,7 @@ class MainActivity : AppCompatActivity() {
             val intent = Intent(this, OverlayService::class.java).apply {
                 action = OverlayService.ACTION_SHOW
                 putExtra(OverlayService.EXTRA_PHONE, BrandConfig.DEMO_TEST_PHONE)
+                putExtra(OverlayService.EXTRA_IS_DEMO, true)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent)
