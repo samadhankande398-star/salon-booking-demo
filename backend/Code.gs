@@ -286,7 +286,7 @@ function sendUpcomingReminders() {
     const rowDate = (row[1] instanceof Date)
       ? Utilities.formatDate(row[1], tz, 'yyyy-MM-dd')
       : String(row[1]);
-    const startTime = String(row[2]);
+    const startTime = formatTimeValue(row[2], tz);
     const customerName = String(row[4]);
     const phone = normalizePhone(String(row[5]));
     const service = String(row[6]);
@@ -375,14 +375,15 @@ function getServiceDuration(ss, serviceName) {
 function getActiveStylists(ss) {
   const sheet = ss.getSheetByName(SHEET_NAMES.STYLISTS);
   const rows = sheet.getDataRange().getValues();
+  const tz = Session.getScriptTimeZone();
   const list = [];
   for (let i = 1; i < rows.length; i++) {
     if (String(rows[i][2]).trim().toLowerCase() === 'yes') {
       list.push({
         name: String(rows[i][0]).trim(),
         specialty: String(rows[i][1]).trim(),
-        shiftStart: String(rows[i][3]).trim(),
-        shiftEnd: String(rows[i][4]).trim()
+        shiftStart: formatTimeValue(rows[i][3], tz),
+        shiftEnd: formatTimeValue(rows[i][4], tz)
       });
     }
   }
@@ -402,8 +403,8 @@ function getBookingsForDate(ss, dateStr) {
     if (rDate === dateStr && status === 'Confirmed') {
       list.push({
         stylist: String(rows[i][7]).trim(),
-        startMin: timeToMinutes(String(rows[i][2]).trim()),
-        endMin: timeToMinutes(String(rows[i][3]).trim())
+        startMin: timeToMinutes(rows[i][2]),
+        endMin: timeToMinutes(rows[i][3])
       });
     }
   }
@@ -430,9 +431,25 @@ function normalizePhone(phone) {
   return digits.length > 10 ? digits.slice(-10) : digits;
 }
 
+function formatTimeValue(val, tz) {
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, tz, 'HH:mm');
+  }
+  const str = String(val).trim();
+  const match = str.match(/(\d{1,2}):(\d{2})/);
+  return match ? ((match[1].length === 1 ? '0' : '') + match[1] + ':' + match[2]) : str;
+}
+
 function timeToMinutes(t) {
-  const parts = String(t).split(':');
-  return (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
+  if (t instanceof Date) {
+    return t.getHours() * 60 + t.getMinutes();
+  }
+  const str = String(t).trim();
+  const match = str.match(/(\d{1,2}):(\d{2})/);
+  if (match) {
+    return (parseInt(match[1], 10) || 0) * 60 + (parseInt(match[2], 10) || 0);
+  }
+  return 0;
 }
 
 function minutesToTime(m) {
