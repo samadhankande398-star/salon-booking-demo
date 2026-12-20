@@ -106,48 +106,66 @@ class OverlayService : Service() {
         }
 
         setupOverlayViews(view)
+        view.alpha = 0f
+        view.translationY = -40f
         windowManager?.addView(view, params)
+        view.animate().alpha(1f).translationY(0f).setDuration(240).start()
+    }
+
+    private fun animateTap(v: View, action: () -> Unit) {
+        v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(70).withEndAction {
+            v.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+            action()
+        }.start()
     }
 
     private fun setupOverlayViews(view: View) {
         view.findViewById<TextView>(R.id.tvOverlaySalon).text = BrandConfig.SALON_NAME
         view.findViewById<TextView>(R.id.tvCallerNumber).text =
-            if (callerPhone.isNotBlank()) "Incoming: $callerPhone" else "Demo Call: +91 9876543210"
+            if (callerPhone.isNotBlank()) "Incoming: $callerPhone" else "Demo Call: +91 ${BrandConfig.DEMO_TEST_PHONE}"
 
         val stepChoice = view.findViewById<LinearLayout>(R.id.layoutStepChoice)
         val bookingPanel = view.findViewById<ScrollView>(R.id.layoutBookingPanel)
 
-        view.findViewById<Button>(R.id.btnCloseOverlay).setOnClickListener {
-            removeOverlayAndStop()
+        view.findViewById<Button>(R.id.btnCloseOverlay).setOnClickListener { v ->
+            animateTap(v) { removeOverlayAndStop() }
         }
 
-        view.findViewById<Button>(R.id.btnPrivateCall).setOnClickListener {
-            removeOverlayAndStop()
+        view.findViewById<Button>(R.id.btnPrivateCall).setOnClickListener { v ->
+            animateTap(v) { removeOverlayAndStop() }
         }
 
-        view.findViewById<Button>(R.id.btnCustomerCall).setOnClickListener {
-            stepChoice.visibility = View.GONE
-            bookingPanel.visibility = View.VISIBLE
-            renderServiceChips(view)
-            loadLiveAvailability(view)
+        view.findViewById<Button>(R.id.btnCustomerCall).setOnClickListener { v ->
+            animateTap(v) {
+                stepChoice.visibility = View.GONE
+                bookingPanel.alpha = 0f
+                bookingPanel.visibility = View.VISIBLE
+                bookingPanel.animate().alpha(1f).setDuration(220).start()
+                renderServiceChips(view)
+                loadLiveAvailability(view)
+            }
         }
 
         val btnToday = view.findViewById<Button>(R.id.btnDateToday)
         val btnTomorrow = view.findViewById<Button>(R.id.btnDateTomorrow)
 
-        btnToday.setOnClickListener {
-            selectedDate = formatDateOffset(0)
-            styleDateButtons(btnToday, btnTomorrow, isToday = true)
-            loadLiveAvailability(view)
+        btnToday.setOnClickListener { v ->
+            animateTap(v) {
+                selectedDate = formatDateOffset(0)
+                styleDateButtons(btnToday, btnTomorrow, isToday = true)
+                loadLiveAvailability(view)
+            }
         }
-        btnTomorrow.setOnClickListener {
-            selectedDate = formatDateOffset(1)
-            styleDateButtons(btnToday, btnTomorrow, isToday = false)
-            loadLiveAvailability(view)
+        btnTomorrow.setOnClickListener { v ->
+            animateTap(v) {
+                selectedDate = formatDateOffset(1)
+                styleDateButtons(btnToday, btnTomorrow, isToday = false)
+                loadLiveAvailability(view)
+            }
         }
 
-        view.findViewById<Button>(R.id.btnSaveBooking).setOnClickListener {
-            submitBooking(view)
+        view.findViewById<Button>(R.id.btnSaveBooking).setOnClickListener { v ->
+            animateTap(v) { submitBooking(view) }
         }
     }
 
@@ -168,7 +186,7 @@ class OverlayService : Service() {
         val banner = view.findViewById<TextView>(R.id.tvReturningInfo)
         banner.text = "Checking live stylists & empty slots..."
         val apiUrl = BrandConfig.getApiUrl(this)
-        val phoneToSend = if (callerPhone.isNotBlank()) callerPhone else "9876543210"
+        val phoneToSend = if (callerPhone.isNotBlank()) callerPhone else BrandConfig.DEMO_TEST_PHONE
 
         executor.execute {
             val result = ApiClient.fetchAvailability(apiUrl, selectedDate, selectedService, phoneToSend)
@@ -249,7 +267,7 @@ class OverlayService : Service() {
         }
         val nameInput = view.findViewById<EditText>(R.id.etCustomerName).text.toString().trim()
         val customerName = if (nameInput.isNotBlank()) nameInput else "Call Guest"
-        val phoneToSave = if (callerPhone.isNotBlank()) callerPhone else "9876543210"
+        val phoneToSave = if (callerPhone.isNotBlank()) callerPhone else BrandConfig.DEMO_TEST_PHONE
         val apiUrl = BrandConfig.getApiUrl(this)
 
         val saveBtn = view.findViewById<Button>(R.id.btnSaveBooking)
@@ -277,28 +295,25 @@ class OverlayService : Service() {
             text = label
             textSize = 11f
             isAllCaps = false
-            setPadding(24, 8, 24, 8)
-            val bgColor = if (isSelected) R.color.chip_selected else R.color.chip_default
-            val txtColor = if (isSelected) R.color.brand_accent else R.color.text_primary
-            setBackgroundColor(ContextCompat.getColor(context, bgColor))
+            setPadding(30, 8, 30, 8)
+            setBackgroundResource(if (isSelected) R.drawable.bg_chip_selected else R.drawable.bg_chip_default)
+            val txtColor = if (isSelected) R.color.brand_surface else R.color.text_primary
             setTextColor(ContextCompat.getColor(context, txtColor))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                96
+                94
             ).apply { marginEnd = 12 }
-            setOnClickListener { onClick() }
+            setOnClickListener { v -> animateTap(v) { onClick() } }
         }
     }
 
     private fun styleDateButtons(btnToday: Button, btnTomorrow: Button, isToday: Boolean) {
-        val activeBg = ContextCompat.getColor(this, R.color.brand_primary)
-        val inactiveBg = ContextCompat.getColor(this, R.color.chip_default)
         val activeTxt = ContextCompat.getColor(this, R.color.brand_surface)
         val inactiveTxt = ContextCompat.getColor(this, R.color.text_primary)
 
-        btnToday.setBackgroundColor(if (isToday) activeBg else inactiveBg)
+        btnToday.setBackgroundResource(if (isToday) R.drawable.bg_chip_selected else R.drawable.bg_chip_default)
         btnToday.setTextColor(if (isToday) activeTxt else inactiveTxt)
-        btnTomorrow.setBackgroundColor(if (!isToday) activeBg else inactiveBg)
+        btnTomorrow.setBackgroundResource(if (!isToday) R.drawable.bg_chip_selected else R.drawable.bg_chip_default)
         btnTomorrow.setTextColor(if (!isToday) activeTxt else inactiveTxt)
     }
 

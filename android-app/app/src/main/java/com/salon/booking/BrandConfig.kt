@@ -3,19 +3,24 @@ package com.salon.booking
 import android.content.Context
 
 /**
- * Central Salon Branding & App Configuration.
- * Change SALON_NAME and SALON_TAGLINE here to customize for any salon client.
+ * Central Salon Branding & App Configuration for Infinity Salon, Nashik.
  */
 object BrandConfig {
-    const val SALON_NAME = "Royal Look Salon"
-    const val SALON_TAGLINE = "Smart Call Booking Assistant"
+    const val SALON_NAME = "Infinity Salon, Nashik"
+    const val SALON_TAGLINE = "Unisex Salon & Beauty Parlour (Est. 2008)"
+    const val DEMO_TEST_PHONE = "9637317939"
 
     val DEFAULT_SERVICES = listOf(
-        "Haircut",
-        "Beard Trim",
-        "Haircut + Beard",
+        "Advance & Creative Haircut",
+        "Head Massage",
+        "Beard Clean Shave",
+        "Nose Blackhead Removal",
+        "Hair Smoothening",
+        "Hair Colour & Highlight",
+        "Facial & Skin Care",
         "Hair Styling",
-        "Hair Spa"
+        "Makeup",
+        "Nails"
     )
 
     private const val PREFS_NAME = "salon_booking_prefs"

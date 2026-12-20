@@ -23,34 +23,44 @@ function setupDemoSheet() {
   let configSheet = ss.getSheetByName(SHEET_NAMES.CONFIG) || ss.insertSheet(SHEET_NAMES.CONFIG);
   configSheet.clear();
   configSheet.appendRow(['Key', 'Value', 'Notes']);
-  configSheet.appendRow(['SALON_NAME', 'Royal Look Salon', 'Displayed in WhatsApp & App']);
-  configSheet.appendRow(['OPEN_TIME', '10:00', '24-hr format (HH:MM)']);
-  configSheet.appendRow(['CLOSE_TIME', '20:00', '24-hr format (HH:MM)']);
+  configSheet.appendRow(['SALON_NAME', 'Infinity Salon, Nashik', 'Displayed in WhatsApp & App']);
+  configSheet.appendRow(['SUBTITLE', 'Unisex Salon & Beauty Parlour (Est. 2008)', 'Salon tagline']);
+  configSheet.appendRow(['ADDRESS', 'Sarang Apartment, Shantiniketan Chowk, Nashik - 422013', 'Salon location']);
+  configSheet.appendRow(['OPEN_TIME', '08:30', 'Tue-Sat open time (24-hr HH:MM)']);
+  configSheet.appendRow(['OPEN_TIME_SUN', '08:00', 'Sunday open time (24-hr HH:MM)']);
+  configSheet.appendRow(['CLOSE_TIME', '20:00', 'Close time (24-hr HH:MM)']);
+  configSheet.appendRow(['CLOSED_DAY', 'Monday', 'Weekly off day']);
   configSheet.appendRow(['BUFFER_MINUTES', '10', 'Gap between bookings']);
+  configSheet.appendRow(['TEST_OWNER_PHONE', '9637317939', 'Testing number (Samadhan) - update with owner number when live']);
   configSheet.appendRow(['WHATSAPP_PHONE_NUMBER_ID', '', 'Optional: Meta Cloud API Phone Number ID']);
   configSheet.appendRow(['WHATSAPP_ACCESS_TOKEN', '', 'Optional: Meta Cloud API Permanent/Temp Token']);
   configSheet.appendRow(['WHATSAPP_TEMPLATE_NAME', 'booking_reminder', 'Approved Meta template name']);
-  configSheet.getRange('A1:C1').setFontWeight('bold').setBackground('#e8f0fe');
+  configSheet.getRange('A1:C1').setFontWeight('bold').setBackground('#111214').setFontColor('#f7f5f0');
 
-  // 2. Services Tab
+  // 2. Services Tab (Infinity Salon, Nashik verified catalogue)
   let servicesSheet = ss.getSheetByName(SHEET_NAMES.SERVICES) || ss.insertSheet(SHEET_NAMES.SERVICES);
   servicesSheet.clear();
   servicesSheet.appendRow(['Service', 'DurationMinutes', 'PriceINR']);
-  servicesSheet.appendRow(['Haircut', 30, 300]);
-  servicesSheet.appendRow(['Beard Trim', 20, 150]);
-  servicesSheet.appendRow(['Haircut + Beard', 45, 400]);
-  servicesSheet.appendRow(['Hair Styling', 45, 500]);
-  servicesSheet.appendRow(['Hair Spa', 60, 800]);
-  servicesSheet.getRange('A1:C1').setFontWeight('bold').setBackground('#e8f0fe');
+  servicesSheet.appendRow(['Advance & Creative Haircut', 45, 'Enquire']);
+  servicesSheet.appendRow(['Head Massage', 30, 290]);
+  servicesSheet.appendRow(['Beard Clean Shave', 20, 220]);
+  servicesSheet.appendRow(['Nose Blackhead Removal', 30, 400]);
+  servicesSheet.appendRow(['Hair Smoothening', 120, 'Enquire']);
+  servicesSheet.appendRow(['Hair Colour & Highlight', 90, 'Enquire']);
+  servicesSheet.appendRow(['Facial & Skin Care', 60, 'Enquire']);
+  servicesSheet.appendRow(['Hair Styling', 45, 'Enquire']);
+  servicesSheet.appendRow(['Makeup', 90, 'Enquire']);
+  servicesSheet.appendRow(['Nails', 45, 'Enquire']);
+  servicesSheet.getRange('A1:C1').setFontWeight('bold').setBackground('#111214').setFontColor('#f7f5f0');
 
-  // 3. Stylists Tab
+  // 3. Stylists Tab (Infinity Salon team)
   let stylistsSheet = ss.getSheetByName(SHEET_NAMES.STYLISTS) || ss.insertSheet(SHEET_NAMES.STYLISTS);
   stylistsSheet.clear();
   stylistsSheet.appendRow(['Name', 'Specialty', 'Active', 'ShiftStart', 'ShiftEnd']);
-  stylistsSheet.appendRow(['Rahul', 'Haircut, Haircut + Beard, Hair Styling', 'Yes', '10:00', '20:00']);
-  stylistsSheet.appendRow(['Aman', 'Haircut, Beard Trim, Haircut + Beard', 'Yes', '10:00', '20:00']);
-  stylistsSheet.appendRow(['Priya', 'Hair Styling, Hair Spa, Haircut', 'Yes', '11:00', '19:00']);
-  stylistsSheet.getRange('A1:E1').setFontWeight('bold').setBackground('#e8f0fe');
+  stylistsSheet.appendRow(['Ganesh', 'Advance & Creative Haircut, Hair Styling, Head Massage, Beard Clean Shave', 'Yes', '08:30', '20:00']);
+  stylistsSheet.appendRow(['Rohit', 'Advance & Creative Haircut, Hair Colour & Highlight, Hair Smoothening, Beard Clean Shave', 'Yes', '08:30', '20:00']);
+  stylistsSheet.appendRow(['Nisha', 'Facial & Skin Care, Hair Styling, Makeup, Nails, Nose Blackhead Removal', 'Yes', '09:00', '20:00']);
+  stylistsSheet.getRange('A1:E1').setFontWeight('bold').setBackground('#111214').setFontColor('#f7f5f0');
 
   // 4. Bookings Tab
   let bookingsSheet = ss.getSheetByName(SHEET_NAMES.BOOKINGS) || ss.insertSheet(SHEET_NAMES.BOOKINGS);
@@ -60,12 +70,12 @@ function setupDemoSheet() {
     'CustomerName', 'Phone', 'Service', 'Stylist',
     'Status', 'ReminderSent', 'CreatedAt'
   ]);
-  bookingsSheet.getRange('A1:K1').setFontWeight('bold').setBackground('#e8f0fe');
+  bookingsSheet.getRange('A1:K1').setFontWeight('bold').setBackground('#111214').setFontColor('#f7f5f0');
 
   // Add 2 sample bookings for today so demo shows busy/free stylists immediately
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  bookingsSheet.appendRow(['BK-1001', today, '15:00', '15:40', 'Vikram Sharma', '9876543210', 'Haircut', 'Aman', 'Confirmed', 'No', new Date()]);
-  bookingsSheet.appendRow(['BK-1002', today, '16:00', '17:10', 'Neha Verma', '9811223344', 'Hair Spa', 'Priya', 'Confirmed', 'No', new Date()]);
+  bookingsSheet.appendRow(['BK-1001', today, '16:00', '16:55', 'Samadhan (Test)', '9637317939', 'Advance & Creative Haircut', 'Ganesh', 'Confirmed', 'No', new Date()]);
+  bookingsSheet.appendRow(['BK-1002', today, '17:00', '18:10', 'Neha Verma', '9637317939', 'Facial & Skin Care', 'Nisha', 'Confirmed', 'No', new Date()]);
 
   SpreadsheetApp.flush();
 }
@@ -82,7 +92,7 @@ function doGet(e) {
     if (action === 'availability') {
       const tz = Session.getScriptTimeZone();
       const dateStr = params.date || Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
-      const serviceName = params.service || 'Haircut';
+      const serviceName = params.service || 'Advance & Creative Haircut';
       const phone = normalizePhone(params.phone || '');
 
       const result = getAvailability(dateStr, serviceName, phone);
@@ -140,11 +150,45 @@ function getAvailability(dateStr, serviceName, phone) {
   const todayStr = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
   const currentMinutes = (dateStr === todayStr) ? (now.getHours() * 60 + now.getMinutes()) : 0;
 
+  // Check day of week for dateStr (0 = Sunday, 1 = Monday)
+  const dateParts = dateStr.split('-');
+  const targetDate = new Date(parseInt(dateParts[0], 10), parseInt(dateParts[1], 10) - 1, parseInt(dateParts[2], 10));
+  const dayOfWeek = targetDate.getDay();
+
+  // Closed on Mondays (unless user changed CLOSED_DAY)
+  if (dayOfWeek === 1 && String(config.CLOSED_DAY || 'Monday').toLowerCase() === 'monday') {
+    return {
+      ok: true,
+      salonName: config.SALON_NAME || 'Infinity Salon, Nashik',
+      date: dateStr,
+      service: serviceName,
+      durationMinutes: serviceDuration,
+      isClosedDay: true,
+      totalEmptySlots: 0,
+      allFreeSlots: [],
+      stylists: stylists.map(function (st) {
+        return {
+          name: st.name,
+          specialty: st.specialty,
+          isExpert: st.specialty.toLowerCase().indexOf(serviceName.toLowerCase()) !== -1,
+          status: 'Closed (Mon)',
+          freeSlotsCount: 0,
+          freeSlots: [],
+          recommended: false
+        };
+      }),
+      returningCustomer: returningCustomer
+    };
+  }
+
   const stylistResults = [];
   const globalFreeSlotsSet = {};
 
   stylists.forEach(function (st) {
-    const shiftStart = timeToMinutes(st.shiftStart || config.OPEN_TIME || '10:00');
+    let shiftStart = timeToMinutes(st.shiftStart || config.OPEN_TIME || '08:30');
+    if (dayOfWeek === 0 && config.OPEN_TIME_SUN) {
+      shiftStart = Math.min(shiftStart, timeToMinutes(config.OPEN_TIME_SUN));
+    }
     const shiftEnd = timeToMinutes(st.shiftEnd || config.CLOSE_TIME || '20:00');
     const stBookings = bookings.filter(function (b) { return b.stylist === st.name; });
 
@@ -191,7 +235,7 @@ function getAvailability(dateStr, serviceName, phone) {
 
   return {
     ok: true,
-    salonName: config.SALON_NAME || 'Royal Look Salon',
+    salonName: config.SALON_NAME || 'Infinity Salon, Nashik',
     date: dateStr,
     service: serviceName,
     durationMinutes: serviceDuration,
@@ -210,7 +254,7 @@ function createBooking(data) {
   const tz = Session.getScriptTimeZone();
   const dateStr = data.date || Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
   const startTime = data.time;
-  const serviceName = data.service || 'Haircut';
+  const serviceName = data.service || 'Advance & Creative Haircut';
   const stylistName = data.stylist;
   const customerName = data.name || 'Walk-in / Call Guest';
   const phone = normalizePhone(data.phone || '');

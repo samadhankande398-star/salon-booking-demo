@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_primary">#1E1B2E</color>
-    <color name="brand_accent">#D4AF37</color>
+    <color name="brand_primary">#111214</color>
+    <color name="brand_elevated">#1B1C20</color>
+    <color name="brand_copper">#E0531F</color>
+    <color name="brand_accent">#D4A853</color>
     <color name="brand_surface">#FFFFFF</color>
-    <color name="brand_bg">#F6F5FA</color>
-    <color name="text_primary">#1E1B2E</color>
-    <color name="text_secondary">#6B687A</color>
-    <color name="green_available">#16A34A</color>
-    <color name="green_bg">#DCFCE7</color>
-    <color name="red_busy">#DC2626</color>
-    <color name="red_bg">#FEE2E2</color>
-    <color name="chip_default">#EFEFF4</color>
-    <color name="chip_selected">#1E1B2E</color>
+    <color name="brand_bg">#FAF8F5</color>
+    <color name="brand_muted">#F1EDE6</color>
+    <color name="text_primary">#18191C</color>
+    <color name="text_secondary">#5A5C63</color>
+    <color name="green_available">#1E9E5A</color>
+    <color name="green_bg">#E6F7EE</color>
+    <color name="red_busy">#D93838</color>
+    <color name="red_bg">#FDECEC</color>
+    <color name="chip_default">#F1EDE6</color>
+    <color name="chip_selected">#111214</color>
+    <color name="border_light">#E5E0D8</color>
 </resources>
