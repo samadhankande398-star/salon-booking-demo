@@ -348,7 +348,6 @@ function createBooking(data) {
     new Date()
   ]);
   const newRow = bookingsSheet.getLastRow();
-  bookingsSheet.getRange(newRow, 3, 1, 2).setNumberFormat('@');
   styleBookingRow(bookingsSheet, newRow);
 
   // Send instant WhatsApp confirmation if configured
@@ -622,8 +621,8 @@ function rescheduleBooking(data) {
   }
 
   sheet.getRange(foundRow, 2).setValue(newDate);
-  sheet.getRange(foundRow, 3).setNumberFormat('@').setValue(startTime12);
-  sheet.getRange(foundRow, 4).setNumberFormat('@').setValue(endTime12);
+  sheet.getRange(foundRow, 3).setValue(startTime12);
+  sheet.getRange(foundRow, 4).setValue(endTime12);
   sheet.getRange(foundRow, 8).setValue(newStylist);
   sheet.getRange(foundRow, 9).setValue('Confirmed').setBackground('#E6F7EE').setFontColor('#1E9E5A').setFontWeight('bold').setHorizontalAlignment('center');
   sheet.getRange(foundRow, 10).setValue('No').setBackground('#FEF3C7').setFontColor('#B45309').setFontWeight('bold').setHorizontalAlignment('center');
