@@ -77,7 +77,47 @@ function setupDemoSheet() {
   bookingsSheet.appendRow(['BK-1001', today, '16:00', '16:55', 'Samadhan (Test)', '9637317939', 'Advance & Creative Haircut', 'Ganesh', 'Confirmed', 'No', new Date()]);
   bookingsSheet.appendRow(['BK-1002', today, '17:00', '18:10', 'Neha Verma', '9637317939', 'Facial & Skin Care', 'Nisha', 'Confirmed', 'No', new Date()]);
 
+  // Apply clean Infinity Salon theme styling to all tabs
+  styleSheetTable(configSheet, 3);
+  styleSheetTable(servicesSheet, 3);
+  styleSheetTable(stylistsSheet, 5);
+  styleSheetTable(bookingsSheet, 11);
+
+  // Highlight Active & Status badges
+  stylistsSheet.getRange('C2:C4').setBackground('#E6F7EE').setFontColor('#1E9E5A').setFontWeight('bold').setHorizontalAlignment('center');
+  styleBookingRow(bookingsSheet, 2);
+  styleBookingRow(bookingsSheet, 3);
+
   SpreadsheetApp.flush();
+}
+
+function styleSheetTable(sheet, numCols) {
+  const lastRow = sheet.getLastRow();
+  sheet.setFrozenRows(1);
+  const headerRange = sheet.getRange(1, 1, 1, numCols);
+  headerRange.setBackground('#111214').setFontColor('#D4A853').setFontWeight('bold').setFontSize(10).setVerticalAlignment('middle');
+  sheet.setRowHeight(1, 32);
+
+  if (lastRow > 1) {
+    for (let r = 2; r <= lastRow; r++) {
+      const rowRange = sheet.getRange(r, 1, 1, numCols);
+      rowRange.setBackground(r % 2 === 0 ? '#FAF8F5' : '#FFFFFF').setFontColor('#18191C').setVerticalAlignment('middle');
+      sheet.setRowHeight(r, 26);
+    }
+    sheet.getRange(1, 1, lastRow, numCols).setBorder(true, true, true, true, true, true, '#E5E0D8', SpreadsheetApp.BorderStyle.SOLID);
+  }
+  for (let c = 1; c <= numCols; c++) {
+    sheet.autoResizeColumn(c);
+  }
+}
+
+function styleBookingRow(sheet, rowIndex) {
+  const rowRange = sheet.getRange(rowIndex, 1, 1, 11);
+  rowRange.setBackground(rowIndex % 2 === 0 ? '#FAF8F5' : '#FFFFFF').setFontColor('#18191C').setVerticalAlignment('middle');
+  rowRange.setBorder(true, true, true, true, true, true, '#E5E0D8', SpreadsheetApp.BorderStyle.SOLID);
+  sheet.setRowHeight(rowIndex, 26);
+  sheet.getRange(rowIndex, 9).setBackground('#E6F7EE').setFontColor('#1E9E5A').setFontWeight('bold').setHorizontalAlignment('center');
+  sheet.getRange(rowIndex, 10).setBackground('#FEF3C7').setFontColor('#B45309').setFontWeight('bold').setHorizontalAlignment('center');
 }
 
 /**
@@ -295,6 +335,7 @@ function createBooking(data) {
     'No',
     new Date()
   ]);
+  styleBookingRow(bookingsSheet, bookingsSheet.getLastRow());
 
   // Send instant WhatsApp confirmation if configured
   const waStatus = sendWhatsAppText(

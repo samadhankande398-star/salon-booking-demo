@@ -29,7 +29,8 @@ object BrandConfig {
 
     fun getApiUrl(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_API_URL, DEFAULT_API_URL) ?: DEFAULT_API_URL
+        val saved = prefs.getString(KEY_API_URL, null)
+        return if (saved.isNullOrBlank()) DEFAULT_API_URL else saved
     }
 
     fun setApiUrl(context: Context, url: String) {

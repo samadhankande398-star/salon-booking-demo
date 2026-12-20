@@ -24,6 +24,7 @@ data class AvailabilityResult(
     val returningName: String?,
     val returningLastService: String?,
     val returningLastStylist: String?,
+    val isClosedDay: Boolean = false,
     val error: String? = null
 )
 
@@ -98,7 +99,8 @@ object ApiClient {
                 stylists = stylists,
                 returningName = retObj?.optString("name"),
                 returningLastService = retObj?.optString("lastService"),
-                returningLastStylist = retObj?.optString("lastStylist")
+                returningLastStylist = retObj?.optString("lastStylist"),
+                isClosedDay = json.optBoolean("isClosedDay", false)
             )
         } catch (e: Exception) {
             AvailabilityResult(
@@ -166,16 +168,16 @@ object ApiClient {
      * Offline/Demo fallback when API URL is not set yet.
      */
     private fun demoFallbackAvailability(service: String): AvailabilityResult {
-        val sampleSlots = listOf("12:00", "12:30", "13:00", "16:00", "16:30", "17:30")
+        val sampleSlots = listOf("15:30", "16:00", "16:30", "17:30", "18:00")
         val stylists = listOf(
-            StylistInfo("Rahul", "Free Now", recommended = true, freeSlotsCount = 6, freeSlots = sampleSlots),
-            StylistInfo("Aman", "Busy Now", recommended = false, freeSlotsCount = 4, freeSlots = listOf("16:00", "16:30", "17:30", "18:00")),
-            StylistInfo("Priya", "Free Now", recommended = service.contains("Spa") || service.contains("Styling"), freeSlotsCount = 5, freeSlots = sampleSlots)
+            StylistInfo("Ganesh", "Free Now", recommended = true, freeSlotsCount = 5, freeSlots = sampleSlots),
+            StylistInfo("Rohit", "Free Now", recommended = true, freeSlotsCount = 4, freeSlots = listOf("16:00", "16:30", "17:30", "18:30")),
+            StylistInfo("Nisha", "Free Now", recommended = service.contains("Facial") || service.contains("Makeup"), freeSlotsCount = 4, freeSlots = sampleSlots)
         )
         return AvailabilityResult(
             ok = true,
             salonName = BrandConfig.SALON_NAME,
-            totalEmptySlots = 6,
+            totalEmptySlots = 5,
             stylists = stylists,
             returningName = null,
             returningLastService = null,

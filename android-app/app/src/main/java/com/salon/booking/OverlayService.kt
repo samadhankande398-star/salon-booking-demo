@@ -6,15 +6,18 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.transition.TransitionManager
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.Button
+import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -46,6 +49,7 @@ class OverlayService : Service() {
     private var selectedService: String = BrandConfig.DEFAULT_SERVICES.first()
     private var selectedStylist: String = ""
     private var selectedTime: String = ""
+    private var isClosedDay: Boolean = false
     private var currentStylists: List<StylistInfo> = emptyList()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -62,11 +66,15 @@ class OverlayService : Service() {
         when (intent?.action) {
             ACTION_SHOW -> {
                 val phone = intent.getStringExtra(EXTRA_PHONE) ?: ""
-                if (phone.isNotBlank()) callerPhone = phone
+                callerPhone = if (phone.isNotBlank()) phone else BrandConfig.DEMO_TEST_PHONE
+                selectedDate = formatDateOffset(0)
+                selectedService = BrandConfig.DEFAULT_SERVICES.first()
+                selectedStylist = ""
+                selectedTime = ""
+                isClosedDay = false
                 showOverlay()
             }
             ACTION_CALL_ENDED -> {
-                // Keep overlay open for 20s after call ends if owner is still filling Customer booking
                 val bookingPanel = overlayView?.findViewById<ScrollView>(R.id.layoutBookingPanel)
                 if (bookingPanel == null || bookingPanel.visibility != View.VISIBLE) {
                     removeOverlayAndStop()
@@ -76,10 +84,11 @@ class OverlayService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     private fun showOverlay() {
         if (overlayView != null) {
-            overlayView?.findViewById<TextView>(R.id.tvCallerNumber)?.text =
-                if (callerPhone.isNotBlank()) "Incoming: $callerPhone" else "Incoming Call"
+            overlayView?.findViewById<TextView>(R.id.tvCallerNumber)?.text = "Incoming: $callerPhone"
             return
         }
 
@@ -102,70 +111,61 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 100
+            y = dp(28)
         }
 
         setupOverlayViews(view)
         view.alpha = 0f
-        view.translationY = -40f
+        view.translationY = -dp(24).toFloat()
         windowManager?.addView(view, params)
-        view.animate().alpha(1f).translationY(0f).setDuration(240).start()
-    }
-
-    private fun animateTap(v: View, action: () -> Unit) {
-        v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(70).withEndAction {
-            v.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
-            action()
-        }.start()
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(220)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
     }
 
     private fun setupOverlayViews(view: View) {
         view.findViewById<TextView>(R.id.tvOverlaySalon).text = BrandConfig.SALON_NAME
-        view.findViewById<TextView>(R.id.tvCallerNumber).text =
-            if (callerPhone.isNotBlank()) "Incoming: $callerPhone" else "Demo Call: +91 ${BrandConfig.DEMO_TEST_PHONE}"
+        view.findViewById<TextView>(R.id.tvCallerNumber).text = "Incoming: +91 $callerPhone"
 
+        val cardContainer = view.findViewById<ViewGroup>(R.id.cardContainer)
         val stepChoice = view.findViewById<LinearLayout>(R.id.layoutStepChoice)
         val bookingPanel = view.findViewById<ScrollView>(R.id.layoutBookingPanel)
 
-        view.findViewById<Button>(R.id.btnCloseOverlay).setOnClickListener { v ->
-            animateTap(v) { removeOverlayAndStop() }
+        view.findViewById<TextView>(R.id.btnCloseOverlay).setOnClickListener {
+            removeOverlayAndStop()
         }
 
-        view.findViewById<Button>(R.id.btnPrivateCall).setOnClickListener { v ->
-            animateTap(v) { removeOverlayAndStop() }
+        view.findViewById<TextView>(R.id.btnPrivateCall).setOnClickListener {
+            removeOverlayAndStop()
         }
 
-        view.findViewById<Button>(R.id.btnCustomerCall).setOnClickListener { v ->
-            animateTap(v) {
-                stepChoice.visibility = View.GONE
-                bookingPanel.alpha = 0f
-                bookingPanel.visibility = View.VISIBLE
-                bookingPanel.animate().alpha(1f).setDuration(220).start()
-                renderServiceChips(view)
-                loadLiveAvailability(view)
-            }
+        view.findViewById<TextView>(R.id.btnCustomerCall).setOnClickListener {
+            TransitionManager.beginDelayedTransition(cardContainer)
+            stepChoice.visibility = View.GONE
+            bookingPanel.visibility = View.VISIBLE
+            renderServiceChips(view)
+            loadLiveAvailability(view)
         }
 
-        val btnToday = view.findViewById<Button>(R.id.btnDateToday)
-        val btnTomorrow = view.findViewById<Button>(R.id.btnDateTomorrow)
+        val btnToday = view.findViewById<TextView>(R.id.btnDateToday)
+        val btnTomorrow = view.findViewById<TextView>(R.id.btnDateTomorrow)
 
-        btnToday.setOnClickListener { v ->
-            animateTap(v) {
-                selectedDate = formatDateOffset(0)
-                styleDateButtons(btnToday, btnTomorrow, isToday = true)
-                loadLiveAvailability(view)
-            }
+        btnToday.setOnClickListener {
+            selectedDate = formatDateOffset(0)
+            styleDateButtons(btnToday, btnTomorrow, isToday = true)
+            loadLiveAvailability(view)
         }
-        btnTomorrow.setOnClickListener { v ->
-            animateTap(v) {
-                selectedDate = formatDateOffset(1)
-                styleDateButtons(btnToday, btnTomorrow, isToday = false)
-                loadLiveAvailability(view)
-            }
+        btnTomorrow.setOnClickListener {
+            selectedDate = formatDateOffset(1)
+            styleDateButtons(btnToday, btnTomorrow, isToday = false)
+            loadLiveAvailability(view)
         }
 
-        view.findViewById<Button>(R.id.btnSaveBooking).setOnClickListener { v ->
-            animateTap(v) { submitBooking(view) }
+        view.findViewById<TextView>(R.id.btnSaveBooking).setOnClickListener {
+            submitBooking(view)
         }
     }
 
@@ -173,18 +173,21 @@ class OverlayService : Service() {
         val container = view.findViewById<LinearLayout>(R.id.containerServices)
         container.removeAllViews()
         BrandConfig.DEFAULT_SERVICES.forEach { service ->
-            val btn = createChipButton(service, service == selectedService) {
+            val chip = createChip(service, service == selectedService) {
                 selectedService = service
                 renderServiceChips(view)
                 loadLiveAvailability(view)
             }
-            container.addView(btn)
+            container.addView(chip)
         }
     }
 
     private fun loadLiveAvailability(view: View) {
         val banner = view.findViewById<TextView>(R.id.tvReturningInfo)
-        banner.text = "Checking live stylists & empty slots..."
+        banner.setBackgroundResource(R.drawable.bg_banner_green)
+        banner.setTextColor(ContextCompat.getColor(this, R.color.green_available))
+        banner.text = "Checking live stylists & slots..."
+
         val apiUrl = BrandConfig.getApiUrl(this)
         val phoneToSend = if (callerPhone.isNotBlank()) callerPhone else BrandConfig.DEMO_TEST_PHONE
 
@@ -193,24 +196,44 @@ class OverlayService : Service() {
             mainHandler.post {
                 if (overlayView == null) return@post
                 if (!result.ok) {
+                    banner.setBackgroundResource(R.drawable.bg_banner_red)
+                    banner.setTextColor(ContextCompat.getColor(this, R.color.red_busy))
                     banner.text = "Error: ${result.error}"
                     return@post
                 }
 
+                isClosedDay = result.isClosedDay
                 currentStylists = result.stylists
-                val recStylist = currentStylists.firstOrNull { it.recommended } ?: currentStylists.firstOrNull()
-                if (recStylist != null) {
-                    selectedStylist = recStylist.name
-                    selectedTime = recStylist.freeSlots.firstOrNull() ?: ""
-                }
 
-                val etName = view.findViewById<EditText>(R.id.etCustomerName)
-                if (!result.returningName.isNullOrBlank()) {
-                    banner.text = "Returning: ${result.returningName} (Last: ${result.returningLastService} w/ ${result.returningLastStylist}) | ${result.totalEmptySlots} slots open"
-                    if (etName.text.isNullOrBlank()) etName.setText(result.returningName)
+                if (isClosedDay) {
+                    selectedStylist = ""
+                    selectedTime = ""
+                    banner.setBackgroundResource(R.drawable.bg_banner_red)
+                    banner.setTextColor(ContextCompat.getColor(this, R.color.red_busy))
+                    banner.text = "Closed on Monday — Please select Today or another day"
                 } else {
-                    val recText = recStylist?.let { "Recommended: ${it.name} (${it.status})" } ?: ""
-                    banner.text = "${result.totalEmptySlots} slots open | $recText"
+                    val recStylist = currentStylists.firstOrNull { it.recommended && it.freeSlots.isNotEmpty() }
+                        ?: currentStylists.firstOrNull { it.freeSlots.isNotEmpty() }
+                        ?: currentStylists.firstOrNull()
+
+                    if (recStylist != null) {
+                        selectedStylist = recStylist.name
+                        selectedTime = recStylist.freeSlots.firstOrNull() ?: ""
+                    } else {
+                        selectedStylist = ""
+                        selectedTime = ""
+                    }
+
+                    banner.setBackgroundResource(R.drawable.bg_banner_green)
+                    banner.setTextColor(ContextCompat.getColor(this, R.color.green_available))
+                    val etName = view.findViewById<EditText>(R.id.etCustomerName)
+                    if (!result.returningName.isNullOrBlank()) {
+                        banner.text = "Returning: ${result.returningName} (Last: ${result.returningLastService} w/ ${result.returningLastStylist}) • ${result.totalEmptySlots} slots"
+                        if (etName.text.isNullOrBlank()) etName.setText(result.returningName)
+                    } else {
+                        val recText = recStylist?.let { "★ ${it.name} (${it.status})" } ?: ""
+                        banner.text = "${result.totalEmptySlots} slots open • $recText"
+                    }
                 }
 
                 renderStylistChips(view)
@@ -225,13 +248,13 @@ class OverlayService : Service() {
         currentStylists.forEach { st ->
             val star = if (st.recommended) "★ " else ""
             val label = "$star${st.name} (${st.status})"
-            val btn = createChipButton(label, st.name == selectedStylist) {
+            val chip = createChip(label, st.name == selectedStylist) {
                 selectedStylist = st.name
                 selectedTime = st.freeSlots.firstOrNull() ?: ""
                 renderStylistChips(view)
                 renderSlotChips(view)
             }
-            container.addView(btn)
+            container.addView(chip)
         }
     }
 
@@ -243,26 +266,31 @@ class OverlayService : Service() {
 
         if (slots.isEmpty()) {
             val tv = TextView(this).apply {
-                text = "No free slots for $selectedStylist"
+                text = if (isClosedDay) "Salon closed on Monday" else "No free slots left today — try Tomorrow"
                 setTextColor(ContextCompat.getColor(context, R.color.red_busy))
                 textSize = 12f
+                setPadding(dp(4), dp(8), dp(4), dp(8))
             }
             container.addView(tv)
             return
         }
 
         slots.forEach { slot ->
-            val btn = createChipButton(slot, slot == selectedTime) {
+            val chip = createChip(slot, slot == selectedTime) {
                 selectedTime = slot
                 renderSlotChips(view)
             }
-            container.addView(btn)
+            container.addView(chip)
         }
     }
 
     private fun submitBooking(view: View) {
+        if (isClosedDay) {
+            Toast.makeText(this, "Salon is closed on Monday! Please select Today.", Toast.LENGTH_LONG).show()
+            return
+        }
         if (selectedStylist.isBlank() || selectedTime.isBlank()) {
-            Toast.makeText(this, "Please select stylist and time slot", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Please select a stylist and an available time slot", Toast.LENGTH_SHORT).show()
             return
         }
         val nameInput = view.findViewById<EditText>(R.id.etCustomerName).text.toString().trim()
@@ -270,7 +298,7 @@ class OverlayService : Service() {
         val phoneToSave = if (callerPhone.isNotBlank()) callerPhone else BrandConfig.DEMO_TEST_PHONE
         val apiUrl = BrandConfig.getApiUrl(this)
 
-        val saveBtn = view.findViewById<Button>(R.id.btnSaveBooking)
+        val saveBtn = view.findViewById<TextView>(R.id.btnSaveBooking)
         saveBtn.isEnabled = false
         saveBtn.text = "Saving..."
 
@@ -290,24 +318,27 @@ class OverlayService : Service() {
         }
     }
 
-    private fun createChipButton(label: String, isSelected: Boolean, onClick: () -> Unit): Button {
-        return Button(this).apply {
+    private fun createChip(label: String, isSelected: Boolean, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
             text = label
-            textSize = 11f
-            isAllCaps = false
-            setPadding(30, 8, 30, 8)
+            textSize = 12f
+            gravity = Gravity.CENTER
+            typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            setPadding(dp(14), 0, dp(14), 0)
             setBackgroundResource(if (isSelected) R.drawable.bg_chip_selected else R.drawable.bg_chip_default)
             val txtColor = if (isSelected) R.color.brand_surface else R.color.text_primary
             setTextColor(ContextCompat.getColor(context, txtColor))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                94
-            ).apply { marginEnd = 12 }
-            setOnClickListener { v -> animateTap(v) { onClick() } }
+                dp(36)
+            ).apply { marginEnd = dp(8) }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
         }
     }
 
-    private fun styleDateButtons(btnToday: Button, btnTomorrow: Button, isToday: Boolean) {
+    private fun styleDateButtons(btnToday: TextView, btnTomorrow: TextView, isToday: Boolean) {
         val activeTxt = ContextCompat.getColor(this, R.color.brand_surface)
         val inactiveTxt = ContextCompat.getColor(this, R.color.text_primary)
 
